@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Monitor Cen E-commerce — Interaktywne Live Demo</title>
+  <meta name="description" content="System monitorowania cen i powiadomień e-commerce. Interaktywne Live Demo działające w 100% w przeglądarce bez serwera." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- Live Demo Mode Banner -->
+  <div class="mode-banner" role="region" aria-label="Informacja o trybie aplikacji">
+    <div class="mode-banner-inner">
+      <div class="mode-pill">
+        <span class="pulse-dot" aria-hidden="true"></span>
+        <span>Tryb Live Demo (działa 100% w przeglądarce — bez serwera)</span>
+      </div>
+      <div class="mode-meta">
+        <span>Dane zapisywane lokalnie w <code class="mono">localStorage</code></span>
+        <span class="tech-tag">Python &bull; FastAPI &bull; PostgreSQL &bull; APScheduler &bull; Docker</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Sticky Topbar -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="22 7 13.5 15.5 8.5 10.5 2 17"></polyline>
+            <polyline points="16 7 22 7 22 13"></polyline>
+          </svg>
+        </div>
+        <div>
+          <h1 class="brand-title">Monitor Cen E-commerce</h1>
+          <p class="brand-subtitle">Automatyczne śledzenie cen, analityka historii i alerty progowe</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <button id="simulateCronBtn" type="button" class="btn btn-emerald" title="Uruchom symulację harmonogramu Docker/APScheduler">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"></path>
+            <path d="M21 3v5h-5"></path>
+          </svg>
+          <span>Symuluj cykl sprawdzania (Cron)</span>
+        </button>
+
+        <button id="openAddModalBtn" type="button" class="btn btn-primary">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="12" y1="5" x2="12" y2="19"></line>
+            <line x1="5" y1="12" x2="19" y2="12"></line>
+          </svg>
+          <span>Dodaj produkt</span>
+        </button>
+
+        <button id="resetDemoBtn" type="button" class="btn btn-secondary" title="Przywróć początkowe dane demonstracyjne">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
+            <path d="M3 3v5h5"></path>
+          </svg>
+          <span>Resetuj dane demo</span>
+        </button>
+
+        <button id="themeToggleBtn" type="button" class="btn btn-secondary btn-icon" title="Przełącz motyw jasny/ciemny" aria-label="Przełącz motyw kolorystyczny">
+          <svg id="themeIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- KPI Row -->
+    <section class="kpi-grid" aria-label="Kluczowe wskaźniki">
+      <article class="kpi-card">
+        <div class="kpi-top">
+          <span class="kpi-label">Monitorowane produkty</span>
+          <div class="kpi-icon indigo" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"></path>
+              <path d="m3.3 7 8.7 5 8.7-5"></path>
+              <path d="M12 22V12"></path>
+            </svg>
+          </div>
+        </div>
+        <div id="kpiTotalProducts" class="kpi-value tabular-nums">0</div>
+        <div id="kpiActiveBreakdown" class="kpi-sub">0 aktywnych &bull; 0 wstrzymanych</div>
+      </article>
+
+      <article class="kpi-card kpi-highlight">
+        <div class="kpi-top">
+          <span class="kpi-label">Okazje poniżej progu</span>
+          <div class="kpi-icon emerald" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 2v20"></path>
+              <path d="m17 17-5 5-5-5"></path>
+            </svg>
+          </div>
+        </div>
+        <div id="kpiBelowTarget" class="kpi-value tabular-nums">0</div>
+        <div id="kpiBelowTargetSub" class="kpi-sub">Produkty gotowe do zakupu</div>
+      </article>
+
+      <article class="kpi-card">
+        <div class="kpi-top">
+          <span class="kpi-label">Szacowane oszczędności</span>
+          <div class="kpi-icon amber" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="10"></circle>
+              <path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"></path>
+              <path d="M12 18V6"></path>
+            </svg>
+          </div>
+        </div>
+        <div id="kpiSavings" class="kpi-value tabular-nums">0,00 zł</div>
+        <div id="kpiSavingsSub" class="kpi-sub">Suma rabatów poniżej progów</div>
+      </article>
+
+      <article class="kpi-card">
+        <div class="kpi-top">
+          <span class="kpi-label">Wysłane powiadomienia</span>
+          <div class="kpi-icon sky" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"></path>
+              <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"></path>
+            </svg>
+          </div>
+        </div>
+        <div id="kpiNotifications" class="kpi-value tabular-nums">0</div>
+        <div id="kpiNotificationsSub" class="kpi-sub">Łącznie 0 odczytów cen</div>
+      </article>
+    </section>
+
+    <!-- Main Workspace -->
+    <div class="workspace">
+      <!-- Primary Column: Chart + Products Table -->
+      <div class="col-main">
+        <!-- Price History Chart Card -->
+        <section class="card" aria-label="Wykres historii cen">
+          <div class="card-header">
+            <div class="card-title-group">
+              <h2 class="card-title">
+                <span id="chartProductName">Wybierz produkt z listy</span>
+                <span id="chartProductStore" class="store-badge" style="display:none;"></span>
+                <span id="chartProductStatus"></span>
+              </h2>
+              <div id="chartProductMeta" class="card-subtitle">Kliknij wiersz w tabeli produktów, aby przeanalizować trend cenowy.</div>
+            </div>
+            <div class="card-actions">
+              <button id="exportCsvBtn" type="button" class="btn btn-secondary btn-sm">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                  <polyline points="7 10 12 15 17 10"></polyline>
+                  <line x1="12" y1="15" x2="12" y2="3"></line>
+                </svg>
+                <span>Eksportuj CSV</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="price-metrics-strip">
+            <div class="metric-mini">
+              <span class="metric-mini-label">Aktualna cena</span>
+              <span id="metricCurrent" class="metric-mini-val tabular-nums">—</span>
+            </div>
+            <div class="metric-mini">
+              <span class="metric-mini-label">Próg alertu</span>
+              <span id="metricTarget" class="metric-mini-val emerald tabular-nums">—</span>
+            </div>
+            <div class="metric-mini">
+              <span class="metric-mini-label">Minimum (Min)</span>
+              <span id="metricMin" class="metric-mini-val tabular-nums">—</span>
+            </div>
+            <div class="metric-mini">
+              <span class="metric-mini-label">Maksimum (Max)</span>
+              <span id="metricMax" class="metric-mini-val tabular-nums">—</span>
+            </div>
+            <div class="metric-mini">
+              <span class="metric-mini-label">Średnia (Avg)</span>
+              <span id="metricAvg" class="metric-mini-val indigo tabular-nums">—</span>
+            </div>
+          </div>
+
+          <div class="chart-wrapper">
+            <canvas id="priceChart" aria-label="Wykres historii ceny wybranego produktu" role="img"></canvas>
+          </div>
+
+          <div class="chart-legend-custom">
+            <span class="legend-item"><span class="legend-line"></span> Historia ceny (PLN)</span>
+            <span class="legend-item"><span class="legend-line dashed"></span> Próg powiadomienia (cena docelowa)</span>
+          </div>
+        </section>
+
+        <!-- Products Table Card -->
+        <section class="card" aria-label="Lista monitorowanych produktów">
+          <div class="card-header">
+            <div class="card-title-group">
+              <h2 class="card-title">
+                <span>Monitorowane produkty</span>
+                <span id="productsCountBadge" class="store-badge tabular-nums">0</span>
+              </h2>
+              <p class="card-subtitle">Kliknij wiersz, aby otworzyć wykres historii cen. Kliknij ikonę ołówka, aby zmienić próg alertu.</p>
+            </div>
+          </div>
+
+          <div class="toolbar">
+            <div class="toolbar-group" style="flex: 1 1 280px;">
+              <div class="search-box">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="11" cy="11" r="8"></circle>
+                  <path d="m21 21-4.3-4.3"></path>
+                </svg>
+                <input id="searchInput" type="search" class="input" placeholder="Szukaj produktu lub sklepu..." aria-label="Szukaj produktu lub sklepu" />
+              </div>
+              <select id="storeFilter" class="select" aria-label="Filtruj po sklepie">
+                <option value="">Wszystkie sklepy</option>
+              </select>
+            </div>
+
+            <div class="toolbar-group">
+              <div id="statusFilters" class="filter-pills" role="group" aria-label="Filtr statusu">
+                <button type="button" class="filter-pill active" data-filter="all">Wszystkie</button>
+                <button type="button" class="filter-pill" data-filter="below">Poniżej progu</button>
+                <button type="button" class="filter-pill" data-filter="active">Aktywne</button>
+                <button type="button" class="filter-pill" data-filter="paused">Wstrzymane</button>
+              </div>
+              <select id="sortSelect" class="select" aria-label="Sortowanie">
+                <option value="default">Sortuj: Domyślnie</option>
+                <option value="deal">Największa okazja</option>
+                <option value="price_asc">Cena rosnąco</option>
+                <option value="price_desc">Cena malejąco</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table class="products-table">
+              <thead>
+                <tr>
+                  <th>Produkt i sklep</th>
+                  <th>Aktualna cena</th>
+                  <th>Próg alertu</th>
+                  <th>Status</th>
+                  <th style="text-align:right;">Akcje</th>
+                </tr>
+              </thead>
+              <tbody id="productsTableBody"></tbody>
+            </table>
+          </div>
+
+          <div id="productsEmptyState" class="empty-state" style="display:none;">
+            <strong>Brak produktów spełniających kryteria</strong>
+            <p>Zmień filtry wyszukiwania lub dodaj nowy produkt do monitorowania.</p>
+          </div>
+        </section>
+      </div>
+
+      <!-- Secondary Column: Scheduler Simulator + Notifications Feed -->
+      <aside class="col-side">
+        <!-- Scheduler Simulator Card -->
+        <section class="card scheduler-card" aria-label="Symulator harmonogramu Docker">
+          <div class="card-header">
+            <div class="card-title-group">
+              <h2 class="card-title">Harmonogram (Docker Cron)</h2>
+              <p class="card-subtitle">Symulacja cyklicznego scrapera i silnika alertów</p>
+            </div>
+            <span class="badge badge-deal"><span class="badge-dot"></span> Gotowy</span>
+          </div>
+          <div class="card-body">
+            <div class="scheduler-grid">
+              <div class="scheduler-stat">
+                <div class="scheduler-stat-label">Ostatni cykl</div>
+                <div id="schedulerLastRun" class="scheduler-stat-val tabular-nums">—</div>
+              </div>
+              <div class="scheduler-stat">
+                <div class="scheduler-stat-label">Wykonane cykle</div>
+                <div id="schedulerCycleCount" class="scheduler-stat-val tabular-nums">0</div>
+              </div>
+            </div>
+
+            <div class="channel-list" aria-label="Kanały powiadomień">
+              <span class="badge badge-channel">Email SMTP</span>
+              <span class="badge badge-channel">Discord</span>
+              <span class="badge badge-channel">Telegram</span>
+              <span class="badge badge-channel">Console Log</span>
+            </div>
+
+            <div class="scheduler-actions">
+              <button id="schedulerRunBtn" type="button" class="btn btn-emerald btn-sm">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <polygon points="6 3 20 12 6 21 6 3"></polygon>
+                </svg>
+                <span>Uruchom cykl (Cron)</span>
+              </button>
+              <button id="exportAllCsvBtn" type="button" class="btn btn-secondary btn-sm">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                  <polyline points="14 2 14 8 20 8"></polyline>
+                </svg>
+                <span>Eksport wszystkich CSV</span>
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Notifications History Feed -->
+        <section class="card" aria-label="Historia powiadomień">
+          <div class="card-header">
+            <div class="card-title-group">
+              <h2 class="card-title">
+                <span>Historia powiadomień</span>
+                <span id="notifCountBadge" class="store-badge tabular-nums">0</span>
+              </h2>
+              <p class="card-subtitle">Alerty wyzwalane przy spadku ceny poniżej progu</p>
+            </div>
+          </div>
+
+          <div id="notificationsList" class="notif-list"></div>
+
+          <div id="notificationsEmptyState" class="empty-state" style="display:none;">
+            <strong>Brak zarejestrowanych powiadomień</strong>
+            <p>Uruchom cykl sprawdzania lub obniż cenę poniżej progu, aby wywołać alert.</p>
+          </div>
+        </section>
+      </aside>
+    </div>
+  </main>
+
+  <footer class="footer">
+    <span>Monitor Cen E-commerce &bull; Portfolio Live Demo (Zero-Server, statyczny HTML/CSS/JS)</span>
+    <span>Pełny backend: Python 3.12, FastAPI, SQLAlchemy 2.0, PostgreSQL, APScheduler, Docker Compose</span>
+  </footer>
+
+  <!-- Add Product Modal -->
+  <div id="addProductModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="addModalTitle">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="addModalTitle" class="modal-title">Dodaj nowy produkt do monitorowania</h3>
+        <button id="closeAddModalBtn" type="button" class="btn btn-ghost btn-icon-sm" aria-label="Zamknij okno">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <form id="addProductForm" novalidate>
+        <div class="modal-body">
+          <div id="addFormError" class="form-error" role="alert"></div>
+
+          <div class="form-field">
+            <label for="inputName" class="form-label">Nazwa produktu *</label>
+            <input id="inputName" name="name" type="text" class="input" required placeholder="np. Apple AirPods Pro 2 (USB-C)" />
+          </div>
+
+          <div class="form-row">
+            <div class="form-field">
+              <label for="inputStore" class="form-label">Sklep *</label>
+              <input id="inputStore" name="store_name" type="text" class="input" list="storePresets" required placeholder="np. x-kom" />
+              <datalist id="storePresets">
+                <option value="x-kom"></option>
+                <option value="Media Expert"></option>
+                <option value="RTV Euro AGD"></option>
+                <option value="Allegro"></option>
+                <option value="Morele.net"></option>
+                <option value="Amazon.pl"></option>
+              </datalist>
+            </div>
+
+            <div class="form-field">
+              <label for="inputTargetPrice" class="form-label">Próg alertu (PLN) *</label>
+              <input id="inputTargetPrice" name="target_price" type="number" step="0.01" min="0.01" class="input" required placeholder="999.00" />
+            </div>
+          </div>
+
+          <div class="form-field">
+            <label for="inputUrl" class="form-label">Adres URL produktu *</label>
+            <input id="inputUrl" name="url" type="text" class="input" required placeholder="https://www.x-kom.pl/p/... lub mock://product/1049.00" />
+            <span class="form-hint">Obsługuje adresy <code class="mono">https://</code> oraz bezpieczny schemat testowy <code class="mono">mock://product/1049.00</code>.</span>
+          </div>
+
+          <div class="form-field">
+            <label for="inputCssSelector" class="form-label">Opcjonalny selektor CSS ceny</label>
+            <input id="inputCssSelector" name="css_selector" type="text" class="input mono" placeholder="np. .price-box .main-price" />
+            <span class="form-hint">Pozostaw puste, aby użyć automatycznej detekcji JSON-LD / OpenGraph.</span>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button id="cancelAddModalBtn" type="button" class="btn btn-secondary">Anuluj</button>
+          <button type="submit" class="btn btn-primary">Dodaj produkt</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast Stack -->
+  <div id="toastContainer" class="toast-container" aria-live="polite" aria-atomic="true"></div>
+
+  <!-- Chart.js via CDN with offline fallback inside demo.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <script src="./demo.js"></script>
+</body>
+</html>

@@ -1,0 +1,40 @@
+# Version control & CI
+.git
+.gitignore
+.github
+
+# Local secrets & environments
+.env
+.env.*
+.venv
+venv
+env
+
+# Python caches & tests
+__pycache__
+*.py[cod]
+*$py.class
+.pytest_cache
+.mypy_cache
+.ruff_cache
+.coverage
+htmlcov
+tests
+
+# Static GitHub Pages demo & docs
+docs
+README.md
+LIVE_DEMO_GUIDE.md
+docker-compose.yml
+Dockerfile
+.dockerignore
+
+# Local databases & IDE files
+*.db
+*.sqlite
+*.sqlite3
+*.log
+.vscode
+.idea
+.DS_Store
+Thumbs.db
