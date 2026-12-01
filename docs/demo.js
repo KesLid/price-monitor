@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  const STORAGE_KEY = "price_monitor_live_demo_v1";
+  const STORAGE_KEY = "price_monitor_live_demo_v2";
   const THEME_KEY = "price_monitor_theme";
 
   let state = null;
@@ -122,7 +122,7 @@
         id: 1,
         name: "Sony WH-1000XM5 Czarne (ANC)",
         store_name: "Media Expert",
-        url: "https://www.mediaexpert.pl/telewizory-i-rtv/sluchawki/sony-wh-1000xm5",
+        url: "https://www.mediaexpert.pl/telewizory-i-rtv/sluchawki/wszystkie-sluchawki/sluchawki-nauszne-sony-wh-1000xm5-anc-czarny",
         css_selector: ".main-price .whole",
         target_price: 1299.0,
         currency: "PLN",
@@ -136,7 +136,7 @@
         id: 2,
         name: "Apple MacBook Air 13 M3 16GB/512GB",
         store_name: "x-kom",
-        url: "https://www.x-kom.pl/p/macbook-air-13-m3-16gb-512gb",
+        url: "https://www.x-kom.pl/p/1228258-laptop-13-apple-macbook-air-m3-16gb-512-mac-os-gwiezdna-szarosc-10r-gpu.html",
         css_selector: ".price-box [data-price]",
         target_price: 5499.0,
         currency: "PLN",
@@ -148,9 +148,9 @@
       },
       {
         id: 3,
-        name: "LG UltraGear 27GR75Q-B 165Hz IPS",
+        name: "LG UltraGear 27GS75Q-B 180Hz IPS",
         store_name: "Morele.net",
-        url: "https://www.morele.net/monitor-lg-ultragear-27gr75q-b",
+        url: "https://www.morele.net/monitor-lg-ultragear-27gs75q-b-13669618/",
         css_selector: "#product_price_brutto",
         target_price: 1099.0,
         currency: "PLN",
@@ -162,9 +162,9 @@
       },
       {
         id: 4,
-        name: "Garmin Forerunner 265 Slate Grey",
+        name: "Garmin Forerunner 265 Czarny",
         store_name: "RTV Euro AGD",
-        url: "https://www.euro.com.pl/smartwatche/garmin-forerunner-265.bhtml",
+        url: "https://www.euro.com.pl/smartwatche/garmin-forerunner-265-m-czarny.bhtml",
         css_selector: ".product-price .price-normal",
         target_price: 1750.0,
         currency: "PLN",
@@ -178,7 +178,7 @@
         id: 5,
         name: "Logitech MX Master 3S Grafitowa",
         store_name: "Allegro",
-        url: "https://allegro.pl/oferta/logitech-mx-master-3s-grafitowa",
+        url: "https://allegro.pl/kategoria/myszki-komputerowe-130?string=Logitech%20MX%20Master%203S%20grafitowa",
         css_selector: "[data-testid='price-container']",
         target_price: 369.0,
         currency: "PLN",
@@ -192,7 +192,7 @@
         id: 6,
         name: "De'Longhi Magnifica Evo ECAM290.61.B",
         store_name: "Amazon.pl",
-        url: "https://www.amazon.pl/dp/delonghi-magnifica-evo",
+        url: "https://www.amazon.pl/dp/B0BF5YXTMX",
         css_selector: ".a-price .a-offscreen",
         target_price: 1899.0,
         currency: "PLN",
@@ -236,7 +236,7 @@
       {
         id: 102,
         product_id: 3,
-        product_name: "LG UltraGear 27GR75Q-B 165Hz IPS",
+        product_name: "LG UltraGear 27GS75Q-B 180Hz IPS",
         old_price: 1069.0,
         new_price: 1049.0,
         target_price: 1099.0,
