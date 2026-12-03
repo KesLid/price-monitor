@@ -1,17 +1,18 @@
 /* ==========================================================================
-   Monitor Cen E-commerce — Zero-Server Interactive Live Demo (docs/demo.js)
+   Monitor Cen E-commerce v1.1 — Zero-Server Interactive Live Demo (docs/demo.js)
    100% client-side, localStorage persistence, works via file:// & GitHub Pages
    ========================================================================== */
 (function () {
   "use strict";
 
-  const STORAGE_KEY = "price_monitor_live_demo_v2";
+  const STORAGE_KEY = "price_monitor_live_demo_v3";
   const THEME_KEY = "price_monitor_theme";
 
   let state = null;
   let selectedProductId = null;
   let editingTargetId = null;
   let activeFilter = "all";
+  let activeRange = "30";
   let chartInstance = null;
 
   /* ---------- Utilities ---------- */
@@ -26,6 +27,10 @@
 
   function isSafeExternalUrl(url) {
     return typeof url === "string" && /^https?:\/\//i.test(url.trim());
+  }
+
+  function normalizeUrlKey(url) {
+    return String(url || "").trim().replace(/\/+$/, "").toLowerCase();
   }
 
   function roundPrice(num) {
@@ -97,6 +102,9 @@
   }
 
   function computeProductMetrics(product) {
+    if (!product.category) {
+      product.category = "Elektronika";
+    }
     const hist = product.price_history || [];
     if (hist.length > 0) {
       const prices = hist.map(function (h) { return Number(h.price); });
@@ -115,91 +123,226 @@
     );
   }
 
-  /* ---------- Seed Data ---------- */
+  function productPotentialSavings(product) {
+    if (product.current_price == null) return 0;
+    const cur = Number(product.current_price);
+    const high = product.highest_price != null ? Number(product.highest_price) : cur;
+    const target = Number(product.target_price);
+    if (high > cur) return roundPrice(high - cur);
+    if (cur < target) return roundPrice(target - cur);
+    return 0;
+  }
+
+  /* ---------- Analytics Engine (Mirrors backend compute_product_analytics) ---------- */
+  function calcMedian(nums) {
+    if (!nums.length) return null;
+    const sorted = nums.slice().sort(function (a, b) { return a - b; });
+    const mid = Math.floor(sorted.length / 2);
+    return sorted.length % 2 !== 0
+      ? sorted[mid]
+      : roundPrice((sorted[mid - 1] + sorted[mid]) / 2);
+  }
+
+  function computeProductAnalytics(product) {
+    const hist = (product.price_history || []).slice().sort(function (a, b) {
+      return new Date(a.checked_at) - new Date(b.checked_at);
+    });
+    const prices = hist.map(function (h) { return Number(h.price); });
+    const count = prices.length;
+    const target = Number(product.target_price);
+
+    if (!count && product.current_price == null) {
+      return {
+        data_points: 0,
+        min_price: null,
+        max_price: null,
+        avg_price: null,
+        median_price: null,
+        price_change_pct: null,
+        last_delta_pct: null,
+        trend: "stable",
+        deal_score: 0,
+        recommendation: "wait",
+        recommendation_label: "Poczekaj na spadek ceny",
+      };
+    }
+
+    const current = count ? prices[count - 1] : Number(product.current_price);
+    const minPrice = count ? Math.min.apply(null, prices) : current;
+    const maxPrice = count ? Math.max.apply(null, prices) : current;
+    const avgPrice = count
+      ? roundPrice(prices.reduce(function (a, b) { return a + b; }, 0) / count)
+      : current;
+    const medianPrice = count ? calcMedian(prices) : current;
+
+    const priceChangePct =
+      count >= 2 && prices[0] > 0
+        ? Math.round(((prices[count - 1] - prices[0]) / prices[0]) * 10000) / 100
+        : 0;
+    const lastDeltaPct =
+      count >= 2 && prices[count - 2] > 0
+        ? Math.round(((prices[count - 1] - prices[count - 2]) / prices[count - 2]) * 10000) / 100
+        : 0;
+
+    let trend = "stable";
+    if (count >= 2) {
+      const win = prices.slice(-7);
+      if (win[0] > 0) {
+        const wChange = ((win[win.length - 1] - win[0]) / win[0]) * 100;
+        if (wChange <= -1.0 || lastDeltaPct <= -1.5) trend = "falling";
+        else if (wChange >= 1.0 || lastDeltaPct >= 1.5) trend = "rising";
+      }
+    }
+
+    let score = 45.0;
+    if (target > 0) {
+      const distRatio = (current - target) / target;
+      if (distRatio <= 0) {
+        score += 25.0 + Math.min(10.0, Math.abs(distRatio) * 100.0);
+      } else {
+        score += Math.max(-25.0, -distRatio * 125.0);
+      }
+    }
+    if (maxPrice > minPrice) {
+      const rangePos = (maxPrice - current) / (maxPrice - minPrice);
+      score += (rangePos - 0.5) * 25.0;
+    }
+    if (avgPrice > 0) {
+      const avgDiff = (avgPrice - current) / avgPrice;
+      score += Math.max(-10.0, Math.min(10.0, avgDiff * 100.0));
+    }
+    if (trend === "falling") score += 5.0;
+    else if (trend === "rising") score -= 3.0;
+
+    const dealScore = Math.max(0, Math.min(100, Math.round(score)));
+    let recommendation = "wait";
+    let recommendationLabel = "Poczekaj na spadek ceny";
+    if (dealScore >= 75) {
+      recommendation = "buy_now";
+      recommendationLabel = "Świetna okazja — kup teraz";
+    } else if (dealScore >= 50) {
+      recommendation = "good_price";
+      recommendationLabel = "Dobra cena — warto rozważyć";
+    }
+
+    return {
+      data_points: count,
+      min_price: minPrice,
+      max_price: maxPrice,
+      avg_price: avgPrice,
+      median_price: medianPrice,
+      price_change_pct: priceChangePct,
+      last_delta_pct: lastDeltaPct,
+      trend: trend,
+      deal_score: dealScore,
+      recommendation: recommendation,
+      recommendation_label: recommendationLabel,
+    };
+  }
+
+  function scoreTierClass(score) {
+    if (score >= 75) return "score-high";
+    if (score >= 50) return "score-mid";
+    return "score-low";
+  }
+
+  /* ---------- Seed Data (6 Verified Polish Stores, 30-Day History) ---------- */
   function createSeedState() {
     const rawProducts = [
       {
         id: 1,
         name: "Sony WH-1000XM5 Czarne (ANC)",
         store_name: "Media Expert",
+        category: "Audio",
         url: "https://www.mediaexpert.pl/telewizory-i-rtv/sluchawki/wszystkie-sluchawki/sluchawki-nauszne-sony-wh-1000xm5-anc-czarny",
         css_selector: ".main-price .whole",
         target_price: 1299.0,
         currency: "PLN",
         is_active: true,
         prices: [
-          1499, 1489, 1479, 1499, 1449, 1429, 1399,
-          1399, 1369, 1349, 1329, 1319, 1289, 1249,
+          1649, 1649, 1629, 1619, 1629, 1599, 1599, 1579, 1569, 1589,
+          1559, 1549, 1539, 1519, 1529, 1499, 1489, 1479, 1499, 1449,
+          1429, 1399, 1399, 1369, 1349, 1329, 1319, 1299, 1289, 1249,
         ],
       },
       {
         id: 2,
         name: "Apple MacBook Air 13 M3 16GB/512GB",
         store_name: "x-kom",
+        category: "Laptopy",
         url: "https://www.x-kom.pl/p/1228258-laptop-13-apple-macbook-air-m3-16gb-512-mac-os-gwiezdna-szarosc-10r-gpu.html",
         css_selector: ".price-box [data-price]",
         target_price: 5499.0,
         currency: "PLN",
         is_active: true,
         prices: [
-          5999, 5999, 5899, 5899, 5849, 5799, 5799,
-          5749, 5699, 5699, 5649, 5599, 5589, 5549,
+          6199, 6199, 6149, 6149, 6099, 6099, 6049, 6049, 5999, 6029,
+          5999, 5999, 5949, 5949, 5929, 5899, 5899, 5849, 5799, 5799,
+          5749, 5699, 5699, 5649, 5629, 5599, 5599, 5589, 5569, 5549,
         ],
       },
       {
         id: 3,
         name: "LG UltraGear 27GS75Q-B 180Hz IPS",
         store_name: "Morele.net",
+        category: "Monitory",
         url: "https://www.morele.net/monitor-lg-ultragear-27gs75q-b-13669618/",
         css_selector: "#product_price_brutto",
         target_price: 1099.0,
         currency: "PLN",
         is_active: true,
         prices: [
-          1249, 1229, 1229, 1199, 1189, 1179, 1169,
-          1149, 1129, 1119, 1099, 1079, 1069, 1049,
+          1349, 1349, 1329, 1319, 1319, 1299, 1299, 1289, 1279, 1269,
+          1269, 1259, 1249, 1249, 1239, 1229, 1229, 1199, 1189, 1179,
+          1169, 1149, 1129, 1119, 1109, 1099, 1089, 1079, 1069, 1049,
         ],
       },
       {
         id: 4,
         name: "Garmin Forerunner 265 Czarny",
         store_name: "RTV Euro AGD",
+        category: "Smartwatche",
         url: "https://www.euro.com.pl/smartwatche/garmin-forerunner-265-m-czarny.bhtml",
         css_selector: ".product-price .price-normal",
         target_price: 1750.0,
         currency: "PLN",
         is_active: true,
         prices: [
-          1999, 1989, 1969, 1949, 1949, 1929, 1899,
-          1899, 1879, 1859, 1849, 1829, 1799, 1789,
+          2099, 2099, 2079, 2079, 2049, 2049, 2029, 2019, 1999, 2019,
+          1999, 1989, 1979, 1969, 1949, 1949, 1929, 1899, 1899, 1879,
+          1859, 1849, 1839, 1829, 1819, 1809, 1799, 1799, 1789, 1789,
         ],
       },
       {
         id: 5,
         name: "Logitech MX Master 3S Grafitowa",
         store_name: "Allegro",
+        category: "Akcesoria",
         url: "https://allegro.pl/kategoria/myszki-komputerowe-130?string=Logitech%20MX%20Master%203S%20grafitowa",
         css_selector: "[data-testid='price-container']",
         target_price: 369.0,
         currency: "PLN",
         is_active: true,
         prices: [
-          429, 425, 419, 415, 419, 409, 399,
-          399, 395, 389, 389, 385, 379, 375,
+          469, 469, 459, 459, 449, 449, 439, 445, 439, 429,
+          429, 425, 419, 415, 419, 409, 399, 399, 395, 389,
+          389, 385, 382, 379, 379, 375, 379, 375, 375, 375,
         ],
       },
       {
         id: 6,
         name: "De'Longhi Magnifica Evo ECAM290.61.B",
         store_name: "Amazon.pl",
+        category: "AGD",
         url: "https://www.amazon.pl/dp/B0BF5YXTMX",
         css_selector: ".a-price .a-offscreen",
         target_price: 1899.0,
         currency: "PLN",
         is_active: false,
         prices: [
-          2299, 2249, 2199, 2199, 2149, 2129, 2099,
-          2099, 2049, 2029, 1999, 1989, 1969, 1949,
+          2399, 2399, 2379, 2349, 2349, 2319, 2299, 2299, 2279, 2249,
+          2249, 2219, 2199, 2199, 2179, 2149, 2129, 2099, 2099, 2049,
+          2029, 1999, 1989, 1979, 1969, 1959, 1959, 1949, 1949, 1949,
         ],
       },
     ];
@@ -209,12 +352,13 @@
         id: item.id,
         name: item.name,
         store_name: item.store_name,
+        category: item.category,
         url: item.url,
         css_selector: item.css_selector,
         target_price: item.target_price,
         currency: item.currency,
         is_active: item.is_active,
-        created_at: daysAgoIso(14, 2),
+        created_at: daysAgoIso(30, 2),
         price_history: buildHistorySeries(item.id, item.prices),
       };
       return computeProductMetrics(product);
@@ -262,7 +406,7 @@
     return {
       nextProductId: 7,
       nextNotificationId: 104,
-      cronCycles: 14,
+      cronCycles: 30,
       lastCronRun: daysAgoIso(0, 1),
       products: products,
       notifications: notifications,
@@ -373,12 +517,10 @@
 
   function simulatePriceCheck(product, biasDown) {
     const oldPrice = Number(product.current_price || product.target_price);
-    // Realistic fluctuation between -4.8% and +2.2% (slightly biased down when biasDown=true)
     const minDelta = biasDown ? -0.055 : -0.042;
     const maxDelta = biasDown ? 0.008 : 0.024;
     const pct = minDelta + Math.random() * (maxDelta - minDelta);
     const rawNew = Math.max(1.0, oldPrice * (1 + pct));
-    // Round nicely to .00 or .99 or whole zloty for realistic e-commerce prices
     const newPrice = rawNew > 100 ? Math.round(rawNew) : roundPrice(rawNew);
     const nowIso = new Date().toISOString();
 
@@ -391,8 +533,8 @@
       in_stock: true,
       checked_at: nowIso,
     });
-    if (hist.length > 45) {
-      hist.splice(0, hist.length - 45);
+    if (hist.length > 90) {
+      hist.splice(0, hist.length - 90);
     }
     product.price_history = hist;
     computeProductMetrics(product);
@@ -444,7 +586,6 @@
       return;
     }
 
-    // Pick one active product currently above target to bias slightly downward for engaging demo
     const aboveTarget = activeProducts.filter(function (p) { return !isBelowTarget(p); });
     const boostedId = aboveTarget.length > 0
       ? aboveTarget[Math.floor(Math.random() * aboveTarget.length)].id
@@ -514,15 +655,14 @@
     }
   }
 
-  /* ---------- KPIs & Filters ---------- */
+  /* ---------- KPIs, Filters & Store Comparison ---------- */
   function renderKPIs() {
     const total = state.products.length;
     const active = state.products.filter(function (p) { return p.is_active; }).length;
     const paused = total - active;
     const deals = state.products.filter(function (p) { return p.is_active && isBelowTarget(p); });
-    const savings = deals.reduce(function (sum, p) {
-      const diff = Number(p.target_price) - Number(p.current_price);
-      return sum + (diff > 0 ? diff : 0);
+    const savings = state.products.reduce(function (sum, p) {
+      return sum + productPotentialSavings(p);
     }, 0);
     const totalChecks = state.products.reduce(function (sum, p) {
       return sum + ((p.price_history && p.price_history.length) || 0);
@@ -536,7 +676,7 @@
       deals.length === 1 ? "1 produkt gotowy do zakupu" : deals.length + " produktów gotowych do zakupu";
     document.getElementById("kpiSavings").textContent = formatPLN(savings, "PLN");
     document.getElementById("kpiSavingsSub").textContent =
-      deals.length > 0 ? "Łącznie poniżej założonych progów" : "Brak aktywnych okazji poniżej progu";
+      "Oszczędność względem maksimów i progów";
     document.getElementById("kpiNotifications").textContent = String(state.notifications.length);
     document.getElementById("kpiNotificationsSub").textContent =
       "Łącznie " + totalChecks + " odczytów cen w historii";
@@ -545,44 +685,134 @@
     document.getElementById("schedulerCycleCount").textContent = String(state.cronCycles || 0);
   }
 
-  function populateStoreFilter() {
-    const select = document.getElementById("storeFilter");
-    if (!select) return;
-    const current = select.value;
-    const stores = Array.from(
-      new Set(state.products.map(function (p) { return p.store_name; }).filter(Boolean))
-    ).sort(function (a, b) { return a.localeCompare(b, "pl"); });
-
-    select.innerHTML = '<option value="">Wszystkie sklepy</option>';
-    stores.forEach(function (store) {
-      const opt = document.createElement("option");
-      opt.value = store;
-      opt.textContent = store;
-      select.appendChild(opt);
-    });
-    if (stores.indexOf(current) !== -1) {
-      select.value = current;
+  function populateDropdownFilters() {
+    const storeSelect = document.getElementById("storeFilter");
+    const catSelect = document.getElementById("categoryFilter");
+    if (storeSelect) {
+      const curStore = storeSelect.value;
+      const stores = Array.from(
+        new Set(state.products.map(function (p) { return p.store_name; }).filter(Boolean))
+      ).sort(function (a, b) { return a.localeCompare(b, "pl"); });
+      storeSelect.innerHTML = '<option value="">Wszystkie sklepy</option>';
+      stores.forEach(function (store) {
+        const opt = document.createElement("option");
+        opt.value = store;
+        opt.textContent = store;
+        storeSelect.appendChild(opt);
+      });
+      if (stores.indexOf(curStore) !== -1) storeSelect.value = curStore;
     }
+
+    if (catSelect) {
+      const curCat = catSelect.value;
+      const cats = Array.from(
+        new Set(state.products.map(function (p) { return p.category || "Elektronika"; }).filter(Boolean))
+      ).sort(function (a, b) { return a.localeCompare(b, "pl"); });
+      catSelect.innerHTML = '<option value="">Wszystkie kategorie</option>';
+      cats.forEach(function (cat) {
+        const opt = document.createElement("option");
+        opt.value = cat;
+        opt.textContent = cat;
+        catSelect.appendChild(opt);
+      });
+      if (cats.indexOf(curCat) !== -1) catSelect.value = curCat;
+    }
+  }
+
+  function renderStoreComparison() {
+    const listEl = document.getElementById("storeCompareList");
+    const emptyEl = document.getElementById("storeCompareEmpty");
+    const avgBadge = document.getElementById("avgDealScoreBadge");
+    if (!listEl) return;
+
+    if (state.products.length === 0) {
+      listEl.innerHTML = "";
+      emptyEl.style.display = "block";
+      avgBadge.textContent = "Śr. —";
+      return;
+    }
+    emptyEl.style.display = "none";
+
+    const byStore = {};
+    let totalScore = 0;
+    state.products.forEach(function (p) {
+      const analytics = computeProductAnalytics(p);
+      totalScore += analytics.deal_score;
+      if (!byStore[p.store_name]) {
+        byStore[p.store_name] = {
+          store_name: p.store_name,
+          count: 0,
+          deals: 0,
+          scoreSum: 0,
+          savings: 0,
+        };
+      }
+      const entry = byStore[p.store_name];
+      entry.count += 1;
+      if (isBelowTarget(p)) entry.deals += 1;
+      entry.scoreSum += analytics.deal_score;
+      entry.savings += productPotentialSavings(p);
+    });
+
+    const overallAvg = Math.round((totalScore / state.products.length) * 10) / 10;
+    avgBadge.className = "deal-score-pill " + scoreTierClass(overallAvg) + " tabular-nums";
+    avgBadge.textContent = "Śr. " + overallAvg + "/100";
+
+    const rows = Object.keys(byStore)
+      .map(function (key) {
+        const s = byStore[key];
+        return {
+          store_name: s.store_name,
+          count: s.count,
+          deals: s.deals,
+          avg_score: Math.round((s.scoreSum / s.count) * 10) / 10,
+          savings: roundPrice(s.savings),
+        };
+      })
+      .sort(function (a, b) { return b.avg_score - a.avg_score; });
+
+    listEl.innerHTML = rows
+      .map(function (s) {
+        return (
+          '<div class="store-compare-item" data-store-filter="' + escapeHtml(s.store_name) + '">' +
+          '<div class="store-compare-top">' +
+          '<span class="store-compare-name">' + escapeHtml(s.store_name) + "</span>" +
+          '<span class="deal-score-pill ' + scoreTierClass(s.avg_score) + ' tabular-nums">' + s.avg_score + "/100</span>" +
+          "</div>" +
+          '<div class="score-bar-track"><div class="score-bar-fill" style="width:' + Math.min(100, Math.round(s.avg_score)) + '%;"></div></div>' +
+          '<div class="store-compare-meta tabular-nums">' +
+          "<span>" + s.count + " prod. &bull; " + s.deals + " okazji</span>" +
+          "<span>Oszczędność: " + escapeHtml(formatPLN(s.savings, "PLN")) + "</span>" +
+          "</div></div>"
+        );
+      })
+      .join("");
   }
 
   function getFilteredProducts() {
     const query = (document.getElementById("searchInput").value || "").trim().toLowerCase();
     const store = document.getElementById("storeFilter").value;
+    const category = document.getElementById("categoryFilter").value;
     const sortBy = document.getElementById("sortSelect").value;
 
     let list = state.products.filter(function (p) {
       if (query) {
-        const hay = (p.name + " " + p.store_name + " " + p.url).toLowerCase();
+        const hay = (p.name + " " + p.store_name + " " + (p.category || "") + " " + p.url).toLowerCase();
         if (hay.indexOf(query) === -1) return false;
       }
       if (store && p.store_name !== store) return false;
+      if (category && (p.category || "Elektronika") !== category) return false;
       if (activeFilter === "below" && !(p.is_active && isBelowTarget(p))) return false;
       if (activeFilter === "active" && !p.is_active) return false;
       if (activeFilter === "paused" && p.is_active) return false;
       return true;
     });
 
-    if (sortBy === "deal") {
+    if (sortBy === "score_desc") {
+      list = list.slice().sort(function (a, b) {
+        return computeProductAnalytics(b).deal_score - computeProductAnalytics(a).deal_score;
+      });
+    } else if (sortBy === "deal") {
       list = list.slice().sort(function (a, b) {
         const da = (Number(a.current_price) - Number(a.target_price)) / Number(a.target_price);
         const db = (Number(b.current_price) - Number(b.target_price)) / Number(b.target_price);
@@ -626,6 +856,7 @@
     tbody.innerHTML = filtered
       .map(function (p) {
         const below = isBelowTarget(p);
+        const analytics = computeProductAnalytics(p);
         const diff = roundPrice(Number(p.current_price) - Number(p.target_price));
         const pct = Number(p.target_price) > 0 ? ((diff / Number(p.target_price)) * 100).toFixed(1) : "0.0";
         const deltaText = below
@@ -661,6 +892,7 @@
           '<td><div class="product-cell-main">' +
           '<span class="product-name">' + escapeHtml(p.name) + "</span>" +
           '<div class="product-meta">' +
+          '<span class="category-badge">' + escapeHtml(p.category || "Elektronika") + "</span>" +
           '<span class="store-badge">' + escapeHtml(p.store_name) + "</span>" +
           safeUrlHtml +
           "</div></div></td>" +
@@ -669,6 +901,7 @@
           '<span class="price-delta ' + (below ? "deal" : "above") + '">' + escapeHtml(deltaText) + "</span>" +
           "</div></td>" +
           '<td class="target-cell">' + targetCellHtml + "</td>" +
+          '<td><span class="deal-score-pill ' + scoreTierClass(analytics.deal_score) + ' tabular-nums" title="' + escapeHtml(analytics.recommendation_label) + '">' + analytics.deal_score + "/100</span></td>" +
           "<td>" + getStatusBadgeHtml(p) + "</td>" +
           '<td><div class="row-actions" data-stop-select="1">' +
           '<button type="button" class="btn btn-secondary btn-sm" data-action="check" data-id="' + p.id + '" title="Sprawdź aktualną cenę teraz">Sprawdź teraz</button>' +
@@ -698,6 +931,13 @@
     return window.getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   }
 
+  function sliceHistoryByRange(history) {
+    if (activeRange === "all") return history;
+    const days = Number(activeRange);
+    if (!Number.isFinite(days) || days <= 0 || history.length <= days) return history;
+    return history.slice(-days);
+  }
+
   function renderFallbackCanvas(canvas, labels, values, targetPrice) {
     const parent = canvas.parentElement;
     const width = Math.max(280, parent.clientWidth - 24);
@@ -711,6 +951,7 @@
     const ctx = canvas.getContext("2d");
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
+    if (!values.length) return;
 
     const pad = { top: 20, right: 20, bottom: 34, left: 66 };
     const plotW = width - pad.left - pad.right;
@@ -737,7 +978,6 @@
     const lineColor = getCssVar("--chart-line") || "#4f46e5";
     const targetColor = getCssVar("--chart-target") || "#059669";
 
-    // Horizontal gridlines & Y ticks
     ctx.font = "11px Inter, sans-serif";
     ctx.fillStyle = tickColor;
     ctx.strokeStyle = gridColor;
@@ -754,7 +994,6 @@
       ctx.fillText(Math.round(val).toLocaleString("pl-PL") + " zł", pad.left - 8, y);
     }
 
-    // X ticks
     const step = Math.max(1, Math.ceil(labels.length / 6));
     ctx.textAlign = "center";
     ctx.textBaseline = "top";
@@ -762,7 +1001,6 @@
       ctx.fillText(labels[i], xFor(i), height - pad.bottom + 10);
     }
 
-    // Area fill
     const grad = ctx.createLinearGradient(0, pad.top, 0, height - pad.bottom);
     grad.addColorStop(0, getCssVar("--chart-fill-top") || "rgba(79,70,229,0.22)");
     grad.addColorStop(1, getCssVar("--chart-fill-bottom") || "rgba(79,70,229,0.01)");
@@ -779,7 +1017,6 @@
     ctx.fillStyle = grad;
     ctx.fill();
 
-    // Target dashed line
     const ty = yFor(targetPrice);
     ctx.save();
     ctx.strokeStyle = targetColor;
@@ -791,7 +1028,6 @@
     ctx.stroke();
     ctx.restore();
 
-    // Price line
     ctx.strokeStyle = lineColor;
     ctx.lineWidth = 2.5;
     ctx.beginPath();
@@ -803,13 +1039,52 @@
     });
     ctx.stroke();
 
-    // Points
     ctx.fillStyle = lineColor;
     values.forEach(function (v, idx) {
       ctx.beginPath();
-      ctx.arc(xFor(idx), yFor(v), 3.2, 0, Math.PI * 2);
+      ctx.arc(xFor(idx), yFor(v), 3.0, 0, Math.PI * 2);
       ctx.fill();
     });
+  }
+
+  function renderAnalyticsBar(analytics) {
+    const scorePill = document.getElementById("analyticsScorePill");
+    const recLabel = document.getElementById("analyticsRecLabel");
+    const trendPill = document.getElementById("analyticsTrendPill");
+    const changeText = document.getElementById("analyticsChangeText");
+
+    if (!analytics) {
+      scorePill.className = "deal-score-pill score-mid tabular-nums";
+      scorePill.textContent = "Deal Score: —";
+      recLabel.textContent = "—";
+      trendPill.className = "trend-pill trend-stable";
+      trendPill.textContent = "Trend: —";
+      changeText.textContent = "—";
+      return;
+    }
+
+    scorePill.className = "deal-score-pill " + scoreTierClass(analytics.deal_score) + " tabular-nums";
+    scorePill.textContent = "Deal Score: " + analytics.deal_score + "/100";
+    recLabel.textContent = analytics.recommendation_label;
+
+    if (analytics.trend === "falling") {
+      trendPill.className = "trend-pill trend-falling";
+      trendPill.textContent = "Trend: Spada ↓";
+    } else if (analytics.trend === "rising") {
+      trendPill.className = "trend-pill trend-rising";
+      trendPill.textContent = "Trend: Rośnie ↑";
+    } else {
+      trendPill.className = "trend-pill trend-stable";
+      trendPill.textContent = "Trend: Stabilny →";
+    }
+
+    if (analytics.price_change_pct != null) {
+      const sign = analytics.price_change_pct > 0 ? "+" : "";
+      changeText.textContent =
+        "Zmiana w historii: " + sign + analytics.price_change_pct.toFixed(1).replace(".", ",") + "%";
+    } else {
+      changeText.textContent = "Brak danych trendu";
+    }
   }
 
   function renderSelectedChart() {
@@ -821,6 +1096,7 @@
 
     const nameEl = document.getElementById("chartProductName");
     const storeEl = document.getElementById("chartProductStore");
+    const catEl = document.getElementById("chartProductCategory");
     const statusEl = document.getElementById("chartProductStatus");
     const metaEl = document.getElementById("chartProductMeta");
     const exportBtn = document.getElementById("exportCsvBtn");
@@ -829,10 +1105,12 @@
     if (!product) {
       nameEl.textContent = "Brak produktów do wyświetlenia";
       storeEl.style.display = "none";
+      catEl.style.display = "none";
       statusEl.innerHTML = "";
       metaEl.textContent = "Dodaj produkt, aby zobaczyć historię cen.";
       exportBtn.disabled = true;
-      ["metricCurrent", "metricTarget", "metricMin", "metricMax", "metricAvg"].forEach(function (id) {
+      renderAnalyticsBar(null);
+      ["metricCurrent", "metricTarget", "metricMin", "metricMax", "metricAvg", "metricMedian"].forEach(function (id) {
         document.getElementById(id).textContent = "—";
       });
       if (chartInstance) {
@@ -844,31 +1122,36 @@
       return;
     }
 
+    const analytics = computeProductAnalytics(product);
+    const fullHistory = product.price_history || [];
+    const visibleHistory = sliceHistoryByRange(fullHistory);
+
     exportBtn.disabled = false;
     nameEl.textContent = product.name;
     storeEl.textContent = product.store_name;
     storeEl.style.display = "inline-flex";
+    catEl.textContent = product.category || "Elektronika";
+    catEl.style.display = "inline-flex";
     statusEl.innerHTML = getStatusBadgeHtml(product);
     metaEl.textContent =
       "Ostatnie sprawdzenie: " +
       formatDateTime(product.last_checked_at) +
-      " • Odczytów w historii: " +
-      product.price_history.length;
+      " • Widocznych punktów: " +
+      visibleHistory.length +
+      " z " +
+      fullHistory.length;
 
-    const prices = product.price_history.map(function (h) { return Number(h.price); });
-    const minVal = prices.length ? Math.min.apply(null, prices) : null;
-    const maxVal = prices.length ? Math.max.apply(null, prices) : null;
-    const avgVal = prices.length
-      ? prices.reduce(function (a, b) { return a + b; }, 0) / prices.length
-      : null;
+    renderAnalyticsBar(analytics);
 
     document.getElementById("metricCurrent").textContent = formatPLN(product.current_price, product.currency);
     document.getElementById("metricTarget").textContent = formatPLN(product.target_price, product.currency);
-    document.getElementById("metricMin").textContent = formatPLN(minVal, product.currency);
-    document.getElementById("metricMax").textContent = formatPLN(maxVal, product.currency);
-    document.getElementById("metricAvg").textContent = formatPLN(avgVal, product.currency);
+    document.getElementById("metricMin").textContent = formatPLN(analytics.min_price, product.currency);
+    document.getElementById("metricMax").textContent = formatPLN(analytics.max_price, product.currency);
+    document.getElementById("metricAvg").textContent = formatPLN(analytics.avg_price, product.currency);
+    document.getElementById("metricMedian").textContent = formatPLN(analytics.median_price, product.currency);
 
-    const labels = product.price_history.map(function (h) { return formatShortDate(h.checked_at); });
+    const prices = visibleHistory.map(function (h) { return Number(h.price); });
+    const labels = visibleHistory.map(function (h) { return formatShortDate(h.checked_at); });
     const targetSeries = prices.map(function () { return Number(product.target_price); });
 
     if (typeof window.Chart === "undefined") {
@@ -901,14 +1184,14 @@
             data: prices,
             borderColor: lineColor,
             backgroundColor: gradient,
-            borderWidth: 2.6,
+            borderWidth: 2.5,
             fill: true,
             tension: 0.28,
-            pointRadius: 3.5,
+            pointRadius: visibleHistory.length > 20 ? 2.5 : 3.5,
             pointHoverRadius: 6,
             pointBackgroundColor: lineColor,
             pointBorderColor: "#ffffff",
-            pointBorderWidth: 1.5,
+            pointBorderWidth: 1.4,
           },
           {
             label: "Próg alertu",
@@ -935,7 +1218,7 @@
               title: function (items) {
                 if (!items.length) return "";
                 const idx = items[0].dataIndex;
-                const entry = product.price_history[idx];
+                const entry = visibleHistory[idx];
                 return entry ? formatDateTime(entry.checked_at) : items[0].label;
               },
               label: function (context) {
@@ -947,7 +1230,7 @@
         scales: {
           x: {
             grid: { display: false },
-            ticks: { color: tickColor, maxRotation: 0, autoSkip: true, maxTicksLimit: 8 },
+            ticks: { color: tickColor, maxRotation: 0, autoSkip: true, maxTicksLimit: 9 },
           },
           y: {
             grid: { color: gridColor },
@@ -1013,15 +1296,13 @@
       .join("");
   }
 
-  /* ---------- CSV Export ---------- */
+  /* ---------- CSV & JSON Export / Import ---------- */
   function csvCell(val) {
     const s = String(val == null ? "" : val).replace(/"/g, '""');
     return '"' + s + '"';
   }
 
-  function downloadCsv(filename, rows) {
-    const csv = "\uFEFF" + rows.map(function (r) { return r.map(csvCell).join(";"); }).join("\r\n");
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  function triggerDownload(blob, filename) {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
@@ -1032,13 +1313,19 @@
     URL.revokeObjectURL(url);
   }
 
+  function downloadCsv(filename, rows) {
+    const csv = "\uFEFF" + rows.map(function (r) { return r.map(csvCell).join(";"); }).join("\r\n");
+    triggerDownload(new Blob([csv], { type: "text/csv;charset=utf-8;" }), filename);
+  }
+
   function exportSelectedCsv() {
     const product = state.products.find(function (p) { return p.id === selectedProductId; });
     if (!product) return;
-    const rows = [["Produkt", "Sklep", "Data odczytu", "Cena", "Waluta", "Próg alertu", "Poniżej progu"]];
+    const rows = [["Produkt", "Kategoria", "Sklep", "Data odczytu", "Cena", "Waluta", "Próg alertu", "Poniżej progu"]];
     product.price_history.forEach(function (h) {
       rows.push([
         product.name,
+        product.category || "Elektronika",
         product.store_name,
         formatDateTime(h.checked_at),
         Number(h.price).toFixed(2).replace(".", ","),
@@ -1053,12 +1340,13 @@
   }
 
   function exportAllCsv() {
-    const rows = [["ID", "Produkt", "Sklep", "URL", "Data odczytu", "Cena", "Próg alertu", "Status"]];
+    const rows = [["ID", "Produkt", "Kategoria", "Sklep", "URL", "Data odczytu", "Cena", "Próg alertu", "Status"]];
     state.products.forEach(function (p) {
       p.price_history.forEach(function (h) {
         rows.push([
           p.id,
           p.name,
+          p.category || "Elektronika",
           p.store_name,
           p.url,
           formatDateTime(h.checked_at),
@@ -1072,6 +1360,111 @@
     showToast("Wyeksportowano pełny raport CSV", "Zapisano dane " + state.products.length + " produktów.", "success");
   }
 
+  function exportJsonBackup() {
+    const payload = state.products.map(function (p) {
+      return {
+        name: p.name,
+        url: p.url,
+        store_name: p.store_name,
+        category: p.category || "Elektronika",
+        target_price: roundPrice(p.target_price),
+        currency: p.currency || "PLN",
+        css_selector: p.css_selector || null,
+        is_active: Boolean(p.is_active),
+      };
+    });
+    const json = JSON.stringify(payload, null, 2);
+    triggerDownload(
+      new Blob([json], { type: "application/json;charset=utf-8;" }),
+      "price-monitor-products.json"
+    );
+    showToast("Wyeksportowano backup JSON", "Zapisano " + payload.length + " produktów (kompatybilny z API /api/import/json).", "success");
+  }
+
+  function handleJsonImportFile(event) {
+    const file = event.target.files && event.target.files[0];
+    event.target.value = "";
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = function () {
+      try {
+        const parsed = JSON.parse(String(reader.result || ""));
+        if (!Array.isArray(parsed)) {
+          showToast("Nieprawidłowy plik JSON", "Plik musi zawierać tablicę obiektów produktów.", "error");
+          return;
+        }
+        const existingKeys = {};
+        state.products.forEach(function (p) {
+          existingKeys[normalizeUrlKey(p.url)] = true;
+        });
+
+        let imported = 0;
+        let skipped = 0;
+        let invalid = 0;
+
+        parsed.forEach(function (item) {
+          if (!item || typeof item !== "object") {
+            invalid++;
+            return;
+          }
+          const name = String(item.name || "").trim();
+          const store = String(item.store_name || "").trim();
+          const url = String(item.url || "").trim();
+          const target = Number(item.target_price);
+          const category = String(item.category || "Elektronika").trim() || "Elektronika";
+
+          if (!name || !store || !/^(https?|mock):\/\//i.test(url) || !Number.isFinite(target) || target <= 0) {
+            invalid++;
+            return;
+          }
+          const key = normalizeUrlKey(url);
+          if (existingKeys[key]) {
+            skipped++;
+            return;
+          }
+          existingKeys[key] = true;
+
+          const basePrice = extractMockPrice(url, target);
+          const prices = [];
+          for (let i = 6; i >= 1; i--) {
+            prices.push(roundPrice(basePrice * (1 + (Math.random() * 0.08 - 0.02))));
+          }
+          prices.push(basePrice);
+
+          const id = state.nextProductId++;
+          state.products.unshift(
+            computeProductMetrics({
+              id: id,
+              name: name,
+              store_name: store,
+              category: category,
+              url: url,
+              css_selector: item.css_selector ? String(item.css_selector).trim() : null,
+              target_price: roundPrice(target),
+              currency: String(item.currency || "PLN").trim().toUpperCase() || "PLN",
+              is_active: item.is_active !== false,
+              created_at: new Date().toISOString(),
+              price_history: buildHistorySeries(id, prices),
+            })
+          );
+          imported++;
+        });
+
+        saveState();
+        renderAll();
+        showToast(
+          "Import JSON zakończony",
+          "Zaimportowano: " + imported + ", pominięto duplikatów: " + skipped + (invalid ? ", odrzucono błędnych: " + invalid : "") + ".",
+          imported > 0 ? "success" : "warning"
+        );
+      } catch (_err) {
+        showToast("Błąd parsowania JSON", "Wybrany plik nie jest poprawnym dokumentem JSON.", "error");
+      }
+    };
+    reader.readAsText(file, "utf-8");
+  }
+
   /* ---------- Add Product Modal ---------- */
   function openModal() {
     const modal = document.getElementById("addProductModal");
@@ -1079,6 +1472,7 @@
     err.textContent = "";
     err.classList.remove("visible");
     document.getElementById("addProductForm").reset();
+    document.getElementById("inputCategory").value = "Elektronika";
     modal.classList.add("open");
     document.getElementById("inputName").focus();
   }
@@ -1101,6 +1495,7 @@
     const errEl = document.getElementById("addFormError");
     const name = document.getElementById("inputName").value.trim();
     const store = document.getElementById("inputStore").value.trim();
+    const category = document.getElementById("inputCategory").value.trim() || "Elektronika";
     const url = document.getElementById("inputUrl").value.trim();
     const targetPrice = Number(document.getElementById("inputTargetPrice").value);
     const cssSelector = document.getElementById("inputCssSelector").value.trim() || null;
@@ -1123,7 +1518,7 @@
 
     const basePrice = extractMockPrice(url, targetPrice);
     const prices = [];
-    for (let i = 6; i >= 1; i--) {
+    for (let i = 13; i >= 1; i--) {
       const factor = 1 + (Math.random() * 0.08 - 0.02);
       prices.push(roundPrice(basePrice * factor));
     }
@@ -1134,6 +1529,7 @@
       id: id,
       name: name,
       store_name: store,
+      category: category,
       url: url,
       css_selector: cssSelector,
       target_price: roundPrice(targetPrice),
@@ -1164,13 +1560,14 @@
     saveState();
     closeModal();
     renderAll();
-    showToast("Dodano produkt", newProduct.name + " został dodany do monitorowania.", "success");
+    showToast("Dodano produkt", newProduct.name + " (" + category + ") został dodany do monitorowania.", "success");
   }
 
   /* ---------- Render Orchestrator ---------- */
   function renderAll() {
     renderKPIs();
-    populateStoreFilter();
+    populateDropdownFilters();
+    renderStoreComparison();
     renderProductsTable();
     renderSelectedChart();
     renderNotifications();
@@ -1187,6 +1584,11 @@
     document.getElementById("addProductForm").addEventListener("submit", handleAddProductSubmit);
     document.getElementById("exportCsvBtn").addEventListener("click", exportSelectedCsv);
     document.getElementById("exportAllCsvBtn").addEventListener("click", exportAllCsv);
+    document.getElementById("exportJsonBtn").addEventListener("click", exportJsonBackup);
+    document.getElementById("importJsonBtn").addEventListener("click", function () {
+      document.getElementById("importJsonInput").click();
+    });
+    document.getElementById("importJsonInput").addEventListener("change", handleJsonImportFile);
 
     document.getElementById("resetDemoBtn").addEventListener("click", function () {
       state = createSeedState();
@@ -1194,7 +1596,7 @@
       editingTargetId = null;
       saveState();
       renderAll();
-      showToast("Przywrócono dane demo", "Wszystkie produkty, wykresy i alerty zostały zresetowane.", "");
+      showToast("Przywrócono dane demo", "Wszystkie produkty, 30-dniowe wykresy i alerty zostały zresetowane.", "");
     });
 
     document.getElementById("addProductModal").addEventListener("click", function (e) {
@@ -1213,7 +1615,18 @@
 
     document.getElementById("searchInput").addEventListener("input", renderProductsTable);
     document.getElementById("storeFilter").addEventListener("change", renderProductsTable);
+    document.getElementById("categoryFilter").addEventListener("change", renderProductsTable);
     document.getElementById("sortSelect").addEventListener("change", renderProductsTable);
+
+    document.getElementById("chartRangeFilters").addEventListener("click", function (e) {
+      const btn = e.target.closest(".range-pill");
+      if (!btn) return;
+      activeRange = btn.getAttribute("data-range") || "30";
+      this.querySelectorAll(".range-pill").forEach(function (b) {
+        b.classList.toggle("active", b === btn);
+      });
+      renderSelectedChart();
+    });
 
     document.getElementById("statusFilters").addEventListener("click", function (e) {
       const btn = e.target.closest(".filter-pill");
@@ -1222,6 +1635,15 @@
       this.querySelectorAll(".filter-pill").forEach(function (b) {
         b.classList.toggle("active", b === btn);
       });
+      renderProductsTable();
+    });
+
+    document.getElementById("storeCompareList").addEventListener("click", function (e) {
+      const item = e.target.closest("[data-store-filter]");
+      if (!item) return;
+      const store = item.getAttribute("data-store-filter");
+      const select = document.getElementById("storeFilter");
+      select.value = select.value === store ? "" : store;
       renderProductsTable();
     });
 

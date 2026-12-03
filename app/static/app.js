@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Monitor Cen E-commerce — FastAPI Live Dashboard Client (app/static/app.js)
+   Monitor Cen E-commerce v1.1 — FastAPI Live Dashboard Client (app/static/app.js)
    ========================================================================== */
 (function () {
   "use strict";
@@ -9,10 +9,13 @@
   let products = [];
   let notifications = [];
   let stats = null;
+  let overview = null;
   let selectedProductId = null;
   let selectedDetail = null;
+  let selectedAnalytics = null;
   let editingTargetId = null;
   let activeFilter = "all";
+  let activeRange = "30";
   let chartInstance = null;
 
   /* ---------- Utilities ---------- */
@@ -27,6 +30,12 @@
 
   function isSafeExternalUrl(url) {
     return typeof url === "string" && /^https?:\/\//i.test(url.trim());
+  }
+
+  function scoreTierClass(score) {
+    if (score >= 75) return "score-high";
+    if (score >= 50) return "score-mid";
+    return "score-low";
   }
 
   function formatPLN(value, currency) {
@@ -149,10 +158,12 @@
         apiRequest("/api/stats"),
         apiRequest("/api/products"),
         apiRequest("/api/notifications?limit=50"),
+        apiRequest("/api/analytics/overview"),
       ]);
       stats = results[0];
       products = results[1] || [];
       notifications = results[2] || [];
+      overview = results[3] || null;
 
       if (products.length > 0) {
         const exists = products.some(function (p) { return p.id === selectedProductId; });
@@ -160,10 +171,12 @@
       } else {
         selectedProductId = null;
         selectedDetail = null;
+        selectedAnalytics = null;
       }
 
       renderKPIs();
-      populateStoreFilter();
+      populateDropdownFilters();
+      renderStoreComparison();
       renderProductsTable();
       renderNotifications();
 
@@ -179,7 +192,12 @@
 
   async function loadProductDetail(productId) {
     try {
-      selectedDetail = await apiRequest("/api/products/" + productId);
+      const pair = await Promise.all([
+        apiRequest("/api/products/" + productId),
+        apiRequest("/api/products/" + productId + "/analytics"),
+      ]);
+      selectedDetail = pair[0];
+      selectedAnalytics = pair[1];
       renderChart();
     } catch (err) {
       showToast("Błąd pobierania historii", err.message, "error");
@@ -208,33 +226,91 @@
     document.getElementById("schedulerTotalChecks").textContent = String(stats.total_checks);
   }
 
-  function populateStoreFilter() {
-    const select = document.getElementById("storeFilter");
-    const current = select.value;
-    const stores = Array.from(
-      new Set(products.map(function (p) { return p.store_name; }).filter(Boolean))
-    ).sort(function (a, b) { return a.localeCompare(b, "pl"); });
-    select.innerHTML = '<option value="">Wszystkie sklepy</option>';
-    stores.forEach(function (store) {
-      const opt = document.createElement("option");
-      opt.value = store;
-      opt.textContent = store;
-      select.appendChild(opt);
-    });
-    if (stores.indexOf(current) !== -1) select.value = current;
+  function populateDropdownFilters() {
+    const storeSelect = document.getElementById("storeFilter");
+    const catSelect = document.getElementById("categoryFilter");
+    if (storeSelect) {
+      const current = storeSelect.value;
+      const stores = Array.from(
+        new Set(products.map(function (p) { return p.store_name; }).filter(Boolean))
+      ).sort(function (a, b) { return a.localeCompare(b, "pl"); });
+      storeSelect.innerHTML = '<option value="">Wszystkie sklepy</option>';
+      stores.forEach(function (store) {
+        const opt = document.createElement("option");
+        opt.value = store;
+        opt.textContent = store;
+        storeSelect.appendChild(opt);
+      });
+      if (stores.indexOf(current) !== -1) storeSelect.value = current;
+    }
+
+    if (catSelect) {
+      const curCat = catSelect.value;
+      const cats = Array.from(
+        new Set(products.map(function (p) { return p.category || "Elektronika"; }).filter(Boolean))
+      ).sort(function (a, b) { return a.localeCompare(b, "pl"); });
+      catSelect.innerHTML = '<option value="">Wszystkie kategorie</option>';
+      cats.forEach(function (cat) {
+        const opt = document.createElement("option");
+        opt.value = cat;
+        opt.textContent = cat;
+        catSelect.appendChild(opt);
+      });
+      if (cats.indexOf(curCat) !== -1) catSelect.value = curCat;
+    }
+  }
+
+  function renderStoreComparison() {
+    const listEl = document.getElementById("storeCompareList");
+    const emptyEl = document.getElementById("storeCompareEmpty");
+    const avgBadge = document.getElementById("avgDealScoreBadge");
+    if (!listEl) return;
+
+    const stores = overview && Array.isArray(overview.stores) ? overview.stores : [];
+    if (stores.length === 0) {
+      listEl.innerHTML = "";
+      emptyEl.style.display = "block";
+      avgBadge.textContent = "Śr. —";
+      return;
+    }
+    emptyEl.style.display = "none";
+
+    const overall = Number(overview.avg_deal_score || 0);
+    avgBadge.className = "deal-score-pill " + scoreTierClass(overall) + " tabular-nums";
+    avgBadge.textContent = "Śr. " + overall + "/100";
+
+    listEl.innerHTML = stores
+      .map(function (s) {
+        const score = Number(s.avg_deal_score || 0);
+        return (
+          '<div class="store-compare-item" data-store-filter="' + escapeHtml(s.store_name) + '">' +
+          '<div class="store-compare-top">' +
+          '<span class="store-compare-name">' + escapeHtml(s.store_name) + "</span>" +
+          '<span class="deal-score-pill ' + scoreTierClass(score) + ' tabular-nums">' + score + "/100</span>" +
+          "</div>" +
+          '<div class="score-bar-track"><div class="score-bar-fill" style="width:' + Math.min(100, Math.round(score)) + '%;"></div></div>' +
+          '<div class="store-compare-meta tabular-nums">' +
+          "<span>" + s.product_count + " prod. &bull; " + s.below_target_count + " okazji</span>" +
+          "<span>Oszczędność: " + escapeHtml(formatPLN(s.potential_savings, "PLN")) + "</span>" +
+          "</div></div>"
+        );
+      })
+      .join("");
   }
 
   function getFilteredProducts() {
     const query = (document.getElementById("searchInput").value || "").trim().toLowerCase();
     const store = document.getElementById("storeFilter").value;
+    const category = document.getElementById("categoryFilter").value;
     const sortBy = document.getElementById("sortSelect").value;
 
     let list = products.filter(function (p) {
       if (query) {
-        const hay = (p.name + " " + p.store_name + " " + p.url).toLowerCase();
+        const hay = (p.name + " " + p.store_name + " " + (p.category || "") + " " + p.url).toLowerCase();
         if (hay.indexOf(query) === -1) return false;
       }
       if (store && p.store_name !== store) return false;
+      if (category && (p.category || "Elektronika") !== category) return false;
       if (activeFilter === "below" && !(p.is_active && isBelowTarget(p))) return false;
       if (activeFilter === "active" && !p.is_active) return false;
       if (activeFilter === "paused" && p.is_active) return false;
@@ -317,7 +393,10 @@
           '<tr data-product-id="' + p.id + '" class="' + (p.id === selectedProductId ? "selected" : "") + '">' +
           '<td><div class="product-cell-main">' +
           '<span class="product-name">' + escapeHtml(p.name) + "</span>" +
-          '<div class="product-meta"><span class="store-badge">' + escapeHtml(p.store_name) + "</span>" + safeUrlHtml + "</div></div></td>" +
+          '<div class="product-meta">' +
+          '<span class="category-badge">' + escapeHtml(p.category || "Elektronika") + "</span>" +
+          '<span class="store-badge">' + escapeHtml(p.store_name) + "</span>" +
+          safeUrlHtml + "</div></div></td>" +
           '<td><div class="price-cell tabular-nums">' +
           '<span class="price-current">' + escapeHtml(formatPLN(p.current_price, p.currency)) + "</span>" +
           '<span class="price-delta ' + (below ? "deal" : "above") + '">' + escapeHtml(deltaText) + "</span>" +
@@ -349,6 +428,13 @@
 
   function getCssVar(name) {
     return window.getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  }
+
+  function sliceHistoryByRange(history) {
+    if (activeRange === "all") return history;
+    const days = Number(activeRange);
+    if (!Number.isFinite(days) || days <= 0 || history.length <= days) return history;
+    return history.slice(-days);
   }
 
   function renderFallbackCanvas(canvas, labels, values, targetPrice) {
@@ -420,10 +506,52 @@
     ctx.stroke();
   }
 
+  function renderAnalyticsBar(analytics) {
+    const scorePill = document.getElementById("analyticsScorePill");
+    const recLabel = document.getElementById("analyticsRecLabel");
+    const trendPill = document.getElementById("analyticsTrendPill");
+    const changeText = document.getElementById("analyticsChangeText");
+
+    if (!analytics) {
+      scorePill.className = "deal-score-pill score-mid tabular-nums";
+      scorePill.textContent = "Deal Score: —";
+      recLabel.textContent = "—";
+      trendPill.className = "trend-pill trend-stable";
+      trendPill.textContent = "Trend: —";
+      changeText.textContent = "—";
+      return;
+    }
+
+    scorePill.className = "deal-score-pill " + scoreTierClass(analytics.deal_score) + " tabular-nums";
+    scorePill.textContent = "Deal Score: " + analytics.deal_score + "/100";
+    recLabel.textContent = analytics.recommendation_label || "—";
+
+    if (analytics.trend === "falling") {
+      trendPill.className = "trend-pill trend-falling";
+      trendPill.textContent = "Trend: Spada ↓";
+    } else if (analytics.trend === "rising") {
+      trendPill.className = "trend-pill trend-rising";
+      trendPill.textContent = "Trend: Rośnie ↑";
+    } else {
+      trendPill.className = "trend-pill trend-stable";
+      trendPill.textContent = "Trend: Stabilny →";
+    }
+
+    if (analytics.price_change_pct != null) {
+      const sign = Number(analytics.price_change_pct) > 0 ? "+" : "";
+      changeText.textContent =
+        "Zmiana w historii: " + sign + Number(analytics.price_change_pct).toFixed(1).replace(".", ",") + "%";
+    } else {
+      changeText.textContent = "Brak danych trendu";
+    }
+  }
+
   function renderChart() {
     const product = selectedDetail;
+    const analytics = selectedAnalytics;
     const nameEl = document.getElementById("chartProductName");
     const storeEl = document.getElementById("chartProductStore");
+    const catEl = document.getElementById("chartProductCategory");
     const statusEl = document.getElementById("chartProductStatus");
     const metaEl = document.getElementById("chartProductMeta");
     const exportBtn = document.getElementById("exportCsvBtn");
@@ -432,10 +560,12 @@
     if (!product) {
       nameEl.textContent = "Brak wybranego produktu";
       storeEl.style.display = "none";
+      catEl.style.display = "none";
       statusEl.innerHTML = "";
       metaEl.textContent = "Dodaj produkt lub kliknij wiersz na liście.";
       exportBtn.disabled = true;
-      ["metricCurrent", "metricTarget", "metricMin", "metricMax", "metricAvg"].forEach(function (id) {
+      renderAnalyticsBar(null);
+      ["metricCurrent", "metricTarget", "metricMin", "metricMax", "metricAvg", "metricMedian"].forEach(function (id) {
         document.getElementById(id).textContent = "—";
       });
       if (chartInstance) {
@@ -445,29 +575,33 @@
       return;
     }
 
-    const history = (product.price_history || []).slice().sort(function (a, b) {
+    const fullHistory = (product.price_history || []).slice().sort(function (a, b) {
       return new Date(a.checked_at) - new Date(b.checked_at);
     });
-    const prices = history.map(function (h) { return Number(h.price); });
-    const minVal = prices.length ? Math.min.apply(null, prices) : product.lowest_price;
-    const maxVal = prices.length ? Math.max.apply(null, prices) : product.highest_price;
-    const avgVal = prices.length ? prices.reduce(function (a, b) { return a + b; }, 0) / prices.length : null;
+    const visibleHistory = sliceHistoryByRange(fullHistory);
+    const prices = visibleHistory.map(function (h) { return Number(h.price); });
 
-    exportBtn.disabled = history.length === 0;
+    exportBtn.disabled = fullHistory.length === 0;
     nameEl.textContent = product.name;
     storeEl.textContent = product.store_name;
     storeEl.style.display = "inline-flex";
+    catEl.textContent = product.category || "Elektronika";
+    catEl.style.display = "inline-flex";
     statusEl.innerHTML = getStatusBadgeHtml(product);
     metaEl.textContent =
-      "Ostatnie sprawdzenie: " + formatDateTime(product.last_checked_at) + " • Odczytów: " + history.length;
+      "Ostatnie sprawdzenie: " + formatDateTime(product.last_checked_at) +
+      " • Widocznych punktów: " + visibleHistory.length + " z " + fullHistory.length;
+
+    renderAnalyticsBar(analytics);
 
     document.getElementById("metricCurrent").textContent = formatPLN(product.current_price, product.currency);
     document.getElementById("metricTarget").textContent = formatPLN(product.target_price, product.currency);
-    document.getElementById("metricMin").textContent = formatPLN(minVal, product.currency);
-    document.getElementById("metricMax").textContent = formatPLN(maxVal, product.currency);
-    document.getElementById("metricAvg").textContent = formatPLN(avgVal, product.currency);
+    document.getElementById("metricMin").textContent = formatPLN(analytics ? analytics.min_price : product.lowest_price, product.currency);
+    document.getElementById("metricMax").textContent = formatPLN(analytics ? analytics.max_price : product.highest_price, product.currency);
+    document.getElementById("metricAvg").textContent = formatPLN(analytics ? analytics.avg_price : null, product.currency);
+    document.getElementById("metricMedian").textContent = formatPLN(analytics ? analytics.median_price : null, product.currency);
 
-    const labels = history.map(function (h) { return formatShortDate(h.checked_at); });
+    const labels = visibleHistory.map(function (h) { return formatShortDate(h.checked_at); });
     const targetSeries = prices.map(function () { return Number(product.target_price); });
 
     if (typeof window.Chart === "undefined") {
@@ -498,7 +632,7 @@
             borderWidth: 2.5,
             fill: true,
             tension: 0.28,
-            pointRadius: 3.5,
+            pointRadius: visibleHistory.length > 20 ? 2.5 : 3.5,
             pointHoverRadius: 6,
           },
           {
@@ -522,7 +656,7 @@
             callbacks: {
               title: function (items) {
                 if (!items.length) return "";
-                const h = history[items[0].dataIndex];
+                const h = visibleHistory[items[0].dataIndex];
                 return h ? formatDateTime(h.checked_at) : items[0].label;
               },
               label: function (context) {
@@ -534,7 +668,7 @@
         scales: {
           x: {
             grid: { display: false },
-            ticks: { color: getCssVar("--chart-tick") || "#64748b", maxTicksLimit: 8 },
+            ticks: { color: getCssVar("--chart-tick") || "#64748b", maxTicksLimit: 9 },
           },
           y: {
             grid: { color: getCssVar("--chart-grid") || "rgba(148,163,184,0.2)" },
@@ -584,10 +718,11 @@
 
   function exportSelectedCsv() {
     if (!selectedDetail || !selectedDetail.price_history) return;
-    const rows = [["Produkt", "Sklep", "Data odczytu", "Cena", "Waluta", "Próg alertu"]];
+    const rows = [["Produkt", "Kategoria", "Sklep", "Data odczytu", "Cena", "Waluta", "Próg alertu"]];
     selectedDetail.price_history.forEach(function (h) {
       rows.push([
         selectedDetail.name,
+        selectedDetail.category || "Elektronika",
         selectedDetail.store_name,
         formatDateTime(h.checked_at),
         Number(h.price).toFixed(2).replace(".", ","),
@@ -607,6 +742,54 @@
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
+  }
+
+  async function handleExportJson() {
+    try {
+      const payload = await apiRequest("/api/export/json");
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "price-monitor-products.json";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast("Wyeksportowano JSON", "Zapisano " + (payload ? payload.length : 0) + " produktów.", "success");
+    } catch (err) {
+      showToast("Błąd eksportu JSON", err.message, "error");
+    }
+  }
+
+  function handleImportJsonFile(event) {
+    const file = event.target.files && event.target.files[0];
+    event.target.value = "";
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = async function () {
+      try {
+        const parsed = JSON.parse(String(reader.result || ""));
+        if (!Array.isArray(parsed)) {
+          showToast("Nieprawidłowy JSON", "Plik musi zawierać tablicę produktów.", "error");
+          return;
+        }
+        const res = await apiRequest("/api/import/json", {
+          method: "POST",
+          body: JSON.stringify(parsed),
+        });
+        await refreshAll();
+        showToast(
+          "Import JSON zakończony",
+          "Zaimportowano: " + res.imported + ", pominięto: " + res.skipped + (res.errors && res.errors.length ? ", błędów: " + res.errors.length : "") + ".",
+          res.imported > 0 ? "success" : "warning"
+        );
+      } catch (err) {
+        showToast("Błąd importu JSON", err.message, "error");
+      }
+    };
+    reader.readAsText(file, "utf-8");
   }
 
   /* ---------- Actions ---------- */
@@ -645,6 +828,7 @@
     err.textContent = "";
     err.classList.remove("visible");
     document.getElementById("addProductForm").reset();
+    document.getElementById("inputCategory").value = "Elektronika";
     document.getElementById("addProductModal").classList.add("open");
     document.getElementById("inputName").focus();
   }
@@ -661,6 +845,7 @@
     const payload = {
       name: document.getElementById("inputName").value.trim(),
       store_name: document.getElementById("inputStore").value.trim(),
+      category: document.getElementById("inputCategory").value.trim() || "Elektronika",
       url: document.getElementById("inputUrl").value.trim(),
       target_price: Number(document.getElementById("inputTargetPrice").value),
       css_selector: document.getElementById("inputCssSelector").value.trim() || null,
@@ -691,6 +876,11 @@
     document.getElementById("cancelAddModalBtn").addEventListener("click", closeModal);
     document.getElementById("addProductForm").addEventListener("submit", handleAddSubmit);
     document.getElementById("exportCsvBtn").addEventListener("click", exportSelectedCsv);
+    document.getElementById("exportJsonBtn").addEventListener("click", handleExportJson);
+    document.getElementById("importJsonBtn").addEventListener("click", function () {
+      document.getElementById("importJsonInput").click();
+    });
+    document.getElementById("importJsonInput").addEventListener("change", handleImportJsonFile);
 
     document.getElementById("addProductModal").addEventListener("click", function (e) {
       if (e.target === this) closeModal();
@@ -708,7 +898,18 @@
 
     document.getElementById("searchInput").addEventListener("input", renderProductsTable);
     document.getElementById("storeFilter").addEventListener("change", renderProductsTable);
+    document.getElementById("categoryFilter").addEventListener("change", renderProductsTable);
     document.getElementById("sortSelect").addEventListener("change", renderProductsTable);
+
+    document.getElementById("chartRangeFilters").addEventListener("click", function (e) {
+      const btn = e.target.closest(".range-pill");
+      if (!btn) return;
+      activeRange = btn.getAttribute("data-range") || "30";
+      this.querySelectorAll(".range-pill").forEach(function (b) {
+        b.classList.toggle("active", b === btn);
+      });
+      renderChart();
+    });
 
     document.getElementById("statusFilters").addEventListener("click", function (e) {
       const btn = e.target.closest(".filter-pill");
@@ -717,6 +918,15 @@
       this.querySelectorAll(".filter-pill").forEach(function (b) {
         b.classList.toggle("active", b === btn);
       });
+      renderProductsTable();
+    });
+
+    document.getElementById("storeCompareList").addEventListener("click", function (e) {
+      const item = e.target.closest("[data-store-filter]");
+      if (!item) return;
+      const store = item.getAttribute("data-store-filter");
+      const select = document.getElementById("storeFilter");
+      select.value = select.value === store ? "" : store;
       renderProductsTable();
     });
 

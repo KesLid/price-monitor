@@ -1,5 +1,6 @@
 # System monitorowania cen i powiadomień e-commerce
 
+[![Version 1.1.0](https://img.shields.io/badge/Version-1.1.0-6366F1)](https://github.com/KesLid/price-monitor)
 [![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-REST%20API-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![PostgreSQL 16](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
@@ -20,10 +21,12 @@ Automatyczny system monitorowania cen w sklepach internetowych z analizą histor
   - obsługa niestandardowego selektora CSS, danych strukturalnych **JSON-LD (`schema.org/Product`)**, meta tagów (`product:price:amount`, `itemprop="price"`) oraz popularnych wzorców e-commerce,
   - parser polskich i międzynarodowych formatów cen (np. `1 299,99 zł`, `2499.00 PLN`, `€ 89,50`, `1.299,00 zł`),
   - wbudowany tryb bezpiecznej symulacji `mock://` do testów bez odpytywania zewnętrznych sklepów.
-- **Historia cen w PostgreSQL (SQLAlchemy 2.0):** zapisywanie wszystkich pomiarów, automatyczne wyznaczanie ceny minimalnej/maksymalnej, pełna relacja `Product -> PriceHistory` oraz `Product -> NotificationLog`.
+- **Historia cen w PostgreSQL (SQLAlchemy 2.0):** zapisywanie wszystkich pomiarów, automatyczne wyznaczanie ceny minimalnej, maksymalnej, średniej i **mediany**, pełna relacja `Product -> PriceHistory` oraz `Product -> NotificationLog`.
+- **Analityka cenowa, Deal Score (0–100) i rekomendacje zakupu (v1.1):** automatyczna ocena atrakcyjności oferty (bliskość historycznego minimum, próg alertu, odchylenie od średniej), wykrywanie trendu (`Spada` / `Rośnie` / `Stabilny`), polska rekomendacja zakupu oraz widget **Porównanie sklepów** z filtrowaniem kliknięciem.
+- **Kategorie produktów oraz eksport/import JSON (v1.1):** grupowanie i filtrowanie produktów po kategoriach (`Audio`, `Laptopy`, `Monitory`, `Smartwatche`, `Akcesoria`, `AGD`), wybór zakresu wykresu (`7D` / `14D` / `30D` / `Wszystko`) oraz przenośny **eksport/import listy produktów w JSON** z walidacją anty-SSRF i deduplikacją URL.
 - **Powiadomienia z ochroną przed spamem (Cooldown):** wysyłka alertów po spadku ceny poniżej progu (`current_price <= target_price`) przez **E-mail (SMTP STARTTLS)**, **Discord Webhook**, **Telegram Bot API** lub bezpieczny tryb symulowany (`console`) z pełnym logowaniem w bazie danych.
-- **Dashboard analityczny + REST API (FastAPI):** interaktywne wykresy historii cen (Chart.js), wskaźniki KPI, filtrowanie ofert, ręczne wyzwalanie sprawdzenia pojedynczego produktu lub całej listy oraz automatyczna dokumentacja OpenAPI (`/docs`).
-- **Interaktywne Live Demo bez serwera (`docs/`):** w pełni funkcjonalny podgląd dashboardu działający lokalnie z dysku (`file://`) lub na darmowym GitHub Pages — bez uruchamiania backendu.
+- **Dashboard analityczny + REST API (FastAPI):** interaktywne wykresy historii cen (Chart.js), wskaźniki KPI, filtrowanie i sortowanie ofert (w tym po Deal Score), ręczne wyzwalanie sprawdzenia pojedynczego produktu lub całej listy oraz automatyczna dokumentacja OpenAPI (`/docs`).
+- **Interaktywne Live Demo bez serwera (`docs/`):** w pełni funkcjonalny podgląd dashboardu (z pełnym zakresem funkcji v1.1 i prawdziwymi linkami do polskich sklepów) działający lokalnie z dysku (`file://`) lub na darmowym GitHub Pages — bez uruchamiania backendu.
 
 ---
 
@@ -98,7 +101,7 @@ Wejdź w przeglądarce na adres dostępny wyłącznie lokalnie:
 - Dokumentacja OpenAPI (Swagger UI): **`http://127.0.0.1:8000/docs`**
 - Healthcheck: **`http://127.0.0.1:8000/api/health`**
 
-Aby załadować przykładowe polskie produkty i 14-dniową historię cen, kliknij przycisk zasilania danymi w interfejsie lub wywołaj `POST http://127.0.0.1:8000/api/seed`.
+Aby załadować przykładowe polskie produkty (z kategoriami) i 30-dniową historię cen, kliknij przycisk zasilania danymi w interfejsie lub wywołaj `POST http://127.0.0.1:8000/api/seed`.
 
 ### Zatrzymanie kontenerów
 ```bash
@@ -113,17 +116,21 @@ docker compose down
 | Metoda | Ścieżka | Opis |
 | :--- | :--- | :--- |
 | `GET` | `/` | Interfejs webowy dashboardu (HTML / Jinja2) |
-| `GET` | `/api/health` | Status kondycji aplikacji (`{"status": "ok"}`) |
+| `GET` | `/api/health` | Status kondycji i wersja aplikacji (`{"status": "ok", "version": "1.1.0"}`) |
 | `GET` | `/api/stats` | Statystyki KPI (produkty, okazje, potencjalne oszczędności, liczba sprawdzeń i alertów) |
-| `GET` | `/api/products` | Lista produktów (filtry: `active_only`, `store`, `below_target`) |
+| `GET` | `/api/products` | Lista produktów (filtry: `active_only`, `store`, `category`, `below_target`) |
 | `POST` | `/api/products` | Dodanie nowego produktu do monitorowania (status `201`) |
 | `GET` | `/api/products/{product_id}` | Szczegóły produktu wraz z historią cen i powiadomień |
-| `PATCH` | `/api/products/{product_id}` | Aktualizacja produktu (np. progu cenowego, statusu aktywności, selektora CSS) |
+| `GET` | `/api/products/{product_id}/analytics` | Analityka produktu: Deal Score (0–100), rekomendacja zakupu, trend, mediana i zmiana % |
+| `PATCH` | `/api/products/{product_id}` | Aktualizacja produktu (np. progu cenowego, kategorii, statusu aktywności, selektora CSS) |
 | `DELETE` | `/api/products/{product_id}` | Usunięcie produktu wraz z powiązaną historią (status `204`) |
 | `POST` | `/api/products/{product_id}/check` | Natychmiastowe sprawdzenie ceny wybranego produktu |
 | `POST` | `/api/check-all` | Ręczne uruchomienie cyklu sprawdzania dla wszystkich aktywnych produktów |
+| `GET` | `/api/analytics/overview` | Podsumowanie i porównanie sklepów, lista kategorii oraz Top 5 okazji wg Deal Score |
+| `GET` | `/api/export/json` | Eksport listy monitorowanych produktów do pliku JSON |
+| `POST` | `/api/import/json` | Import produktów z JSON (z walidacją anty-SSRF i deduplikacją URL) |
 | `GET` | `/api/notifications` | Historia wysłanych/symulowanych powiadomień (parametr `limit`, domyślnie `50`) |
-| `POST` | `/api/seed` | Zasilenie bazy przykładowym zestawem produktów i historią cen |
+| `POST` | `/api/seed` | Zasilenie bazy przykładowym zestawem produktów i 30-dniową historią cen |
 
 ---
 
@@ -149,7 +156,7 @@ docker compose down
 
 ## Testy (`pytest`)
 
-Wszystkie testy (73 przypadki testowe) uruchamiają się lokalnie w pamięci (SQLite + `FastAPI TestClient`) bez uruchamiania żadnego serwera sieciowego:
+Wszystkie testy (82 przypadki testowe) uruchamiają się lokalnie w pamięci (SQLite + `FastAPI TestClient`) bez uruchamiania żadnego serwera sieciowego:
 
 ```bash
 python -m venv .venv

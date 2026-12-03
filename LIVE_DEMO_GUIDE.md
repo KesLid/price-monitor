@@ -14,11 +14,12 @@ Wersja demonstracyjna w folderze `docs/` jest w 100% statyczna (HTML + CSS + JS)
 1. Otwórz folder projektu w Eksploratorze plików:
    `C:\Users\Admin\.gemini\antigravity\scratch\price-monitor\docs`
 2. Kliknij dwukrotnie plik **`index.html`** (otworzy się w domyślnej przeglądarce pod adresem `file:///...`).
-3. Gotowe! Możesz od razu przetestować wszystkie funkcje dashboardu:
-   - przełączanie produktów i podgląd interaktywnego wykresu historii cen z linią progu docelowego,
+3. Gotowe! Możesz od razu przetestować wszystkie funkcje dashboardu (v1.1):
+   - przełączanie produktów, analizę **Deal Score (0–100)**, trendu, mediany i polskiej rekomendacji zakupu oraz podgląd interaktywnego wykresu historii cen z przełącznikiem zakresu (`7D` / `14D` / `30D` / `Wszystko`),
+   - widget **Porównanie sklepów**, kategorie produktów oraz prawdziwe linki do ofert w polskich sklepach,
    - przycisk **„Symuluj cykl sprawdzania (Cron)”** — symuluje pracę harmonogramu Docker, aktualizuje ceny i generuje alerty po przekroczeniu progu,
-   - dodawanie nowych produktów, edycję progu cenowego, filtrowanie i wyszukiwanie,
-   - eksport historii cen do pliku **CSV** oraz przycisk **„Resetuj dane demo”** (zmiany zapisują się lokalnie w `localStorage` Twojej przeglądarki).
+   - dodawanie nowych produktów, edycję progu cenowego, filtrowanie i sortowanie po Deal Score,
+   - eksport historii cen do **CSV**, **eksport/import listy produktów w JSON** oraz przycisk **„Resetuj dane demo”** (zmiany zapisują się lokalnie w `localStorage` Twojej przeglądarki).
 
 ---
 

@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Monitor Cen E-commerce — Interaktywne Live Demo</title>
-  <meta name="description" content="System monitorowania cen i powiadomień e-commerce. Interaktywne Live Demo działające w 100% w przeglądarce bez serwera." />
+  <title>Monitor Cen E-commerce v1.1 — Interaktywne Live Demo</title>
+  <meta name="description" content="System monitorowania cen, analityki okazji (Deal Score) i powiadomień e-commerce. Interaktywne Live Demo działające w 100% w przeglądarce bez serwera." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
@@ -43,7 +43,7 @@
         </div>
         <div>
           <h1 class="brand-title">Monitor Cen E-commerce</h1>
-          <p class="brand-subtitle">Automatyczne śledzenie cen, analityka historii i alerty progowe</p>
+          <p class="brand-subtitle">Śledzenie cen, Deal Score, rekomendacje zakupu i alerty progowe</p>
         </div>
       </div>
 
@@ -125,7 +125,7 @@
           </div>
         </div>
         <div id="kpiSavings" class="kpi-value tabular-nums">0,00 zł</div>
-        <div id="kpiSavingsSub" class="kpi-sub">Suma rabatów poniżej progów</div>
+        <div id="kpiSavingsSub" class="kpi-sub">Oszczędność względem maksimów i progów</div>
       </article>
 
       <article class="kpi-card">
@@ -148,17 +148,24 @@
       <!-- Primary Column: Chart + Products Table -->
       <div class="col-main">
         <!-- Price History Chart Card -->
-        <section class="card" aria-label="Wykres historii cen">
+        <section class="card" aria-label="Wykres historii cen i analityka">
           <div class="card-header">
             <div class="card-title-group">
               <h2 class="card-title">
                 <span id="chartProductName">Wybierz produkt z listy</span>
                 <span id="chartProductStore" class="store-badge" style="display:none;"></span>
+                <span id="chartProductCategory" class="category-badge" style="display:none;"></span>
                 <span id="chartProductStatus"></span>
               </h2>
               <div id="chartProductMeta" class="card-subtitle">Kliknij wiersz w tabeli produktów, aby przeanalizować trend cenowy.</div>
             </div>
             <div class="card-actions">
+              <div id="chartRangeFilters" class="range-pills" role="group" aria-label="Zakres czasu wykresu">
+                <button type="button" class="range-pill" data-range="7">7D</button>
+                <button type="button" class="range-pill" data-range="14">14D</button>
+                <button type="button" class="range-pill active" data-range="30">30D</button>
+                <button type="button" class="range-pill" data-range="all">Wszystko</button>
+              </div>
               <button id="exportCsvBtn" type="button" class="btn btn-secondary btn-sm">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
@@ -167,6 +174,18 @@
                 </svg>
                 <span>Eksportuj CSV</span>
               </button>
+            </div>
+          </div>
+
+          <!-- Deal Score & Buy Recommendation Bar -->
+          <div id="analyticsBar" class="analytics-bar">
+            <div class="analytics-bar-left">
+              <span id="analyticsScorePill" class="deal-score-pill score-mid tabular-nums">Deal Score: —</span>
+              <span id="analyticsRecLabel" class="rec-badge">—</span>
+            </div>
+            <div class="analytics-bar-right">
+              <span id="analyticsTrendPill" class="trend-pill trend-stable">Trend: —</span>
+              <span id="analyticsChangeText" class="kpi-sub tabular-nums">—</span>
             </div>
           </div>
 
@@ -180,16 +199,20 @@
               <span id="metricTarget" class="metric-mini-val emerald tabular-nums">—</span>
             </div>
             <div class="metric-mini">
-              <span class="metric-mini-label">Minimum (Min)</span>
+              <span class="metric-mini-label">Minimum</span>
               <span id="metricMin" class="metric-mini-val tabular-nums">—</span>
             </div>
             <div class="metric-mini">
-              <span class="metric-mini-label">Maksimum (Max)</span>
+              <span class="metric-mini-label">Maksimum</span>
               <span id="metricMax" class="metric-mini-val tabular-nums">—</span>
             </div>
             <div class="metric-mini">
-              <span class="metric-mini-label">Średnia (Avg)</span>
+              <span class="metric-mini-label">Średnia</span>
               <span id="metricAvg" class="metric-mini-val indigo tabular-nums">—</span>
+            </div>
+            <div class="metric-mini">
+              <span class="metric-mini-label">Mediana</span>
+              <span id="metricMedian" class="metric-mini-val tabular-nums">—</span>
             </div>
           </div>
 
@@ -211,7 +234,7 @@
                 <span>Monitorowane produkty</span>
                 <span id="productsCountBadge" class="store-badge tabular-nums">0</span>
               </h2>
-              <p class="card-subtitle">Kliknij wiersz, aby otworzyć wykres historii cen. Kliknij ikonę ołówka, aby zmienić próg alertu.</p>
+              <p class="card-subtitle">Kliknij wiersz, aby otworzyć wykres i analizę okazji. Kliknij ikonę ołówka, aby zmienić próg alertu.</p>
             </div>
           </div>
 
@@ -222,10 +245,13 @@
                   <circle cx="11" cy="11" r="8"></circle>
                   <path d="m21 21-4.3-4.3"></path>
                 </svg>
-                <input id="searchInput" type="search" class="input" placeholder="Szukaj produktu lub sklepu..." aria-label="Szukaj produktu lub sklepu" />
+                <input id="searchInput" type="search" class="input" placeholder="Szukaj produktu, kategorii lub sklepu..." aria-label="Szukaj produktu, kategorii lub sklepu" />
               </div>
               <select id="storeFilter" class="select" aria-label="Filtruj po sklepie">
                 <option value="">Wszystkie sklepy</option>
+              </select>
+              <select id="categoryFilter" class="select" aria-label="Filtruj po kategorii">
+                <option value="">Wszystkie kategorie</option>
               </select>
             </div>
 
@@ -238,6 +264,7 @@
               </div>
               <select id="sortSelect" class="select" aria-label="Sortowanie">
                 <option value="default">Sortuj: Domyślnie</option>
+                <option value="score_desc">Najwyższy Deal Score</option>
                 <option value="deal">Największa okazja</option>
                 <option value="price_asc">Cena rosnąco</option>
                 <option value="price_desc">Cena malejąco</option>
@@ -249,9 +276,10 @@
             <table class="products-table">
               <thead>
                 <tr>
-                  <th>Produkt i sklep</th>
+                  <th>Produkt, kategoria i sklep</th>
                   <th>Aktualna cena</th>
                   <th>Próg alertu</th>
+                  <th>Deal Score</th>
                   <th>Status</th>
                   <th style="text-align:right;">Akcje</th>
                 </tr>
@@ -267,14 +295,14 @@
         </section>
       </div>
 
-      <!-- Secondary Column: Scheduler Simulator + Notifications Feed -->
+      <!-- Secondary Column: Scheduler Simulator + Store Comparison + Notifications Feed -->
       <aside class="col-side">
-        <!-- Scheduler Simulator Card -->
-        <section class="card scheduler-card" aria-label="Symulator harmonogramu Docker">
+        <!-- Scheduler & Backup Card -->
+        <section class="card scheduler-card" aria-label="Symulator harmonogramu Docker i backup danych">
           <div class="card-header">
             <div class="card-title-group">
-              <h2 class="card-title">Harmonogram (Docker Cron)</h2>
-              <p class="card-subtitle">Symulacja cyklicznego scrapera i silnika alertów</p>
+              <h2 class="card-title">Harmonogram &amp; Backup</h2>
+              <p class="card-subtitle">Symulacja cyklicznego scrapera i eksport/import listy</p>
             </div>
             <span class="badge badge-deal"><span class="badge-dot"></span> Gotowy</span>
           </div>
@@ -305,13 +333,33 @@
                 <span>Uruchom cykl (Cron)</span>
               </button>
               <button id="exportAllCsvBtn" type="button" class="btn btn-secondary btn-sm">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-                  <polyline points="14 2 14 8 20 8"></polyline>
-                </svg>
-                <span>Eksport wszystkich CSV</span>
+                <span>Eksport CSV</span>
               </button>
+              <button id="exportJsonBtn" type="button" class="btn btn-secondary btn-sm" title="Pobierz przenośny backup listy produktów w JSON">
+                <span>Eksport JSON</span>
+              </button>
+              <button id="importJsonBtn" type="button" class="btn btn-secondary btn-sm" title="Zaimportuj listę produktów z pliku JSON">
+                <span>Import JSON</span>
+              </button>
+              <input id="importJsonInput" type="file" accept=".json,application/json" style="display:none;" />
             </div>
+          </div>
+        </section>
+
+        <!-- Store Comparison Widget -->
+        <section class="card" aria-label="Porównanie sklepów">
+          <div class="card-header">
+            <div class="card-title-group">
+              <h2 class="card-title">
+                <span>Porównanie sklepów</span>
+                <span id="avgDealScoreBadge" class="deal-score-pill score-mid tabular-nums">Śr. —</span>
+              </h2>
+              <p class="card-subtitle">Kliknij sklep, aby przefiltrować listę produktów</p>
+            </div>
+          </div>
+          <div id="storeCompareList" class="store-compare-list"></div>
+          <div id="storeCompareEmpty" class="empty-state" style="display:none;">
+            <strong>Brak danych sklepów</strong>
           </div>
         </section>
 
@@ -339,7 +387,7 @@
   </main>
 
   <footer class="footer">
-    <span>Monitor Cen E-commerce &bull; Portfolio Live Demo (Zero-Server, statyczny HTML/CSS/JS)</span>
+    <span>Monitor Cen E-commerce v1.1 &bull; Portfolio Live Demo (Zero-Server, statyczny HTML/CSS/JS)</span>
     <span>Pełny backend: Python 3.12, FastAPI, SQLAlchemy 2.0, PostgreSQL, APScheduler, Docker Compose</span>
   </footer>
 
@@ -379,8 +427,29 @@
             </div>
 
             <div class="form-field">
+              <label for="inputCategory" class="form-label">Kategoria *</label>
+              <input id="inputCategory" name="category" type="text" class="input" list="categoryPresets" required placeholder="np. Audio" value="Elektronika" />
+              <datalist id="categoryPresets">
+                <option value="Audio"></option>
+                <option value="Laptopy"></option>
+                <option value="Monitory"></option>
+                <option value="Smartwatche"></option>
+                <option value="Akcesoria"></option>
+                <option value="AGD"></option>
+                <option value="Elektronika"></option>
+              </datalist>
+            </div>
+          </div>
+
+          <div class="form-row">
+            <div class="form-field">
               <label for="inputTargetPrice" class="form-label">Próg alertu (PLN) *</label>
               <input id="inputTargetPrice" name="target_price" type="number" step="0.01" min="0.01" class="input" required placeholder="999.00" />
+            </div>
+
+            <div class="form-field">
+              <label for="inputCssSelector" class="form-label">Selektor CSS (opcjonalnie)</label>
+              <input id="inputCssSelector" name="css_selector" type="text" class="input mono" placeholder=".price-box .main-price" />
             </div>
           </div>
 
@@ -388,12 +457,6 @@
             <label for="inputUrl" class="form-label">Adres URL produktu *</label>
             <input id="inputUrl" name="url" type="text" class="input" required placeholder="https://www.x-kom.pl/p/... lub mock://product/1049.00" />
             <span class="form-hint">Obsługuje adresy <code class="mono">https://</code> oraz bezpieczny schemat testowy <code class="mono">mock://product/1049.00</code>.</span>
-          </div>
-
-          <div class="form-field">
-            <label for="inputCssSelector" class="form-label">Opcjonalny selektor CSS ceny</label>
-            <input id="inputCssSelector" name="css_selector" type="text" class="input mono" placeholder="np. .price-box .main-price" />
-            <span class="form-hint">Pozostaw puste, aby użyć automatycznej detekcji JSON-LD / OpenGraph.</span>
           </div>
         </div>
         <div class="modal-footer">

@@ -2,6 +2,7 @@
 
 from datetime import datetime
 from decimal import Decimal
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
 
@@ -14,12 +15,13 @@ class ProductCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=255)
     url: str = Field(..., min_length=1, max_length=2048)
     store_name: str = Field(..., min_length=1, max_length=120)
+    category: str = Field(default="Elektronika", min_length=1, max_length=64)
     target_price: Decimal = Field(..., gt=0, max_digits=10, decimal_places=2)
     currency: str = Field(default="PLN", min_length=1, max_length=10)
     css_selector: str | None = Field(default=None, max_length=255)
     is_active: bool = True
 
-    @field_validator("name", "store_name")
+    @field_validator("name", "store_name", "category")
     @classmethod
     def _strip_required_text(cls, value: str) -> str:
         cleaned = value.strip()
@@ -55,6 +57,7 @@ class ProductUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=255)
     url: str | None = Field(default=None, min_length=1, max_length=2048)
     store_name: str | None = Field(default=None, min_length=1, max_length=120)
+    category: str | None = Field(default=None, min_length=1, max_length=64)
     target_price: Decimal | None = Field(
         default=None, gt=0, max_digits=10, decimal_places=2
     )
@@ -62,7 +65,7 @@ class ProductUpdate(BaseModel):
     css_selector: str | None = Field(default=None, max_length=255)
     is_active: bool | None = None
 
-    @field_validator("name", "store_name")
+    @field_validator("name", "store_name", "category")
     @classmethod
     def _strip_optional_text(cls, value: str | None) -> str | None:
         if value is None:
@@ -105,6 +108,7 @@ class ProductOut(BaseModel):
     name: str
     url: str
     store_name: str
+    category: str = "Elektronika"
     css_selector: str | None = None
     target_price: Decimal
     currency: str
@@ -186,3 +190,56 @@ class CheckResultOut(BaseModel):
     alert_triggered: bool = False
     error: str | None = None
     checked_at: datetime
+
+
+class PriceAnalyticsOut(BaseModel):
+    """Computed price trend, deal score, and purchase recommendation for a product."""
+
+    product_id: int
+    product_name: str
+    data_points: int
+    current_price: Decimal | None = None
+    target_price: Decimal
+    min_price: Decimal | None = None
+    max_price: Decimal | None = None
+    avg_price: Decimal | None = None
+    median_price: Decimal | None = None
+    price_change_pct: float | None = None
+    last_delta_pct: float | None = None
+    distance_to_target_pct: float | None = None
+    trend: Literal["falling", "rising", "stable"]
+    deal_score: int = Field(..., ge=0, le=100)
+    recommendation: Literal["buy_now", "good_price", "wait"]
+    recommendation_label: str
+
+
+class StoreSummaryOut(BaseModel):
+    """Per-store aggregated metrics for analytics comparison."""
+
+    store_name: str
+    product_count: int
+    active_count: int
+    below_target_count: int
+    avg_deal_score: float
+    potential_savings: Decimal
+
+
+class AnalyticsOverviewOut(BaseModel):
+    """Cross-catalog analytics overview with store breakdown, categories, and top deals."""
+
+    stores: list[StoreSummaryOut]
+    categories: list[str]
+    top_deals: list[ProductOut]
+    avg_deal_score: float
+
+
+class ProductImportItem(ProductCreate):
+    """Single product entry for bulk JSON import (inherits SSRF URL validation)."""
+
+
+class ProductImportResultOut(BaseModel):
+    """Summary of a bulk product import operation."""
+
+    imported: int
+    skipped: int
+    errors: list[str] = Field(default_factory=list)

@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 def test_health_endpoint(client: TestClient) -> None:
     response = client.get("/api/health")
     assert response.status_code == 200
-    assert response.json() == {"status": "ok"}
+    assert response.json() == {"status": "ok", "version": "1.1.0"}
 
 
 def test_dashboard_html_root_response(client: TestClient) -> None:
@@ -59,6 +59,7 @@ def test_product_crud_lifecycle_and_ssrf_validation(client: TestClient) -> None:
     created = create_resp.json()
     product_id = created["id"]
     assert created["name"] == "Sony WH-1000XM5"
+    assert created["category"] == "Elektronika"
     assert created["currency"] == "PLN"
     assert created["css_selector"] == ".price"
     assert created["is_active"] is True
@@ -69,17 +70,19 @@ def test_product_crud_lifecycle_and_ssrf_validation(client: TestClient) -> None:
     assert detail_resp.status_code == 200
     detail = detail_resp.json()
     assert detail["id"] == product_id
+    assert detail["category"] == "Elektronika"
     assert detail["price_history"] == []
     assert detail["notifications"] == []
 
-    # PATCH target_price & is_active
+    # PATCH target_price, category & is_active
     patch_resp = client.patch(
         f"/api/products/{product_id}",
-        json={"target_price": "1250.00", "is_active": False},
+        json={"target_price": "1250.00", "category": "Audio", "is_active": False},
     )
     assert patch_resp.status_code == 200
     patched = patch_resp.json()
     assert Decimal(str(patched["target_price"])) == Decimal("1250.00")
+    assert patched["category"] == "Audio"
     assert patched["is_active"] is False
 
     # Reject SSRF URL on PATCH
@@ -125,6 +128,11 @@ def test_seed_filtering_stats_and_notifications(client: TestClient) -> None:
     assert len(xkom_products) == 1
     assert xkom_products[0]["store_name"] == "x-kom.pl"
 
+    # Filter by category (case-insensitive)
+    audio_products = client.get("/api/products", params={"category": "audio"}).json()
+    assert len(audio_products) == 1
+    assert audio_products[0]["category"] == "Audio"
+
     # Filter below_target=true (3 deals in seed) and false (3 above target)
     deals = client.get("/api/products", params={"below_target": "true"}).json()
     assert len(deals) == 3
@@ -134,14 +142,14 @@ def test_seed_filtering_stats_and_notifications(client: TestClient) -> None:
     assert len(non_deals) == 3
     assert all(p["is_below_target"] is False for p in non_deals)
 
-    # Stats endpoint
+    # Stats endpoint (30 days of history per seeded product)
     stats_resp = client.get("/api/stats")
     assert stats_resp.status_code == 200
     stats = stats_resp.json()
     assert stats["total_products"] == 6
     assert stats["active_products"] == 5
     assert stats["below_target_count"] == 3
-    assert stats["total_checks"] == 6 * 14
+    assert stats["total_checks"] == 6 * 30
     assert stats["total_notifications"] == 3
     assert Decimal(str(stats["potential_savings"])) > Decimal("0.00")
 
